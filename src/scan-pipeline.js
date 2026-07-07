@@ -7,7 +7,8 @@ const {
 } = require("./identity/dedupe-by-product-key");
 const { getBaseline, updateBaseline } = require("./baselines");
 const { getProductBaseline } = require("./product-baselines");
-const { evaluateAnomaly, evaluateManualTarget } = require("./anomaly-engine");
+const { evaluateDealConfidence } = require("./deal-confidence");
+const { maybeAppendConfidenceAudit } = require("./confidence-audit");
 const {
   shouldSendTelegramAlert,
   recordAlertSent,
@@ -42,7 +43,12 @@ async function scrapeWatch(page, watch) {
 }
 
 function resolveFreshValidateListingTitle() {
-  for (const modulePath of ["./storage-capacity", "./validation"]) {
+  for (const modulePath of [
+    "./storage-capacity",
+    "./exclusion-terms",
+    "./ram-layout",
+    "./validation",
+  ]) {
     delete require.cache[require.resolve(modulePath)];
   }
 
@@ -115,40 +121,225 @@ function updateWatchBaselineAfter(candidate, marketListings) {
   );
 }
 
+const RISK_FLAG_LABELS = {
+  missing_price: "Missing price",
+  missing_title: "Missing title",
+  suspicious_title_mismatch: "Suspicious title mismatch",
+  refurbished_or_open_box: "Refurbished / open-box indicators",
+  impossible_price: "Impossible-looking price",
+  low_identity_confidence: "Low identity confidence",
+  missing_product_key: "Missing product key",
+  tiny_sample_size: "Tiny baseline sample size",
+};
+
+function formatMoney(value) {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return String(value);
+  }
+
+  return value.toFixed(2).replace(/\.00$/, "");
+}
+
+function formatStoreName(store) {
+  if (!store) {
+    return null;
+  }
+
+  return String(store)
+    .split(/[\s_-]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
+    .join(" ");
+}
+
+function formatRiskFlagLabel(flag) {
+  return RISK_FLAG_LABELS[flag] ?? flag.replace(/_/g, " ");
+}
+
+function buildWhyThisMattersLines(listing, evaluation) {
+  const lines = [];
+  const reasons = Array.isArray(evaluation.reasons)
+    ? evaluation.reasons
+    : evaluation.explanation
+      ? [evaluation.explanation]
+      : [];
+
+  for (const reason of reasons) {
+    if (reason && !/no manual target or baseline discount/i.test(reason)) {
+      lines.push(`• ${reason}`);
+    }
+  }
+
+  if (
+    evaluation.dropPercent != null &&
+    evaluation.baselineAverage != null &&
+    !lines.some((line) => /below .*baseline/i.test(line))
+  ) {
+    const sourceLabel =
+      evaluation.baselineSource === "product"
+        ? "product baseline"
+        : evaluation.baselineSource === "watch"
+          ? "watch/category baseline"
+          : "baseline";
+    lines.push(
+      `• ${evaluation.dropPercent}% below ${sourceLabel} ($${formatMoney(evaluation.baselineAverage)})`
+    );
+  }
+
+  if (
+    evaluation.baselineSampleSize != null &&
+    evaluation.baselineSampleSize > 0 &&
+    !lines.some((line) => /sample size/i.test(line))
+  ) {
+    lines.push(`• Baseline sample size: ${evaluation.baselineSampleSize}`);
+  }
+
+  if (
+    evaluation.baselineLowestSeen != null &&
+    typeof listing.price === "number" &&
+    listing.price <= evaluation.baselineLowestSeen &&
+    !lines.some((line) => /lowest price seen/i.test(line))
+  ) {
+    lines.push("• Lowest price seen for this watch");
+  }
+
+  if (
+    listing.targetPrice != null &&
+    typeof listing.price === "number" &&
+    listing.price <= listing.targetPrice &&
+    !lines.some((line) => /manual target/i.test(line))
+  ) {
+    lines.push(`• Manual target was $${formatMoney(listing.targetPrice)}`);
+  }
+
+  return lines;
+}
+
+function buildRiskCheckLines(evaluation) {
+  const riskFlags = evaluation.riskFlags ?? [];
+
+  if (riskFlags.length === 0) {
+    return ["• No blocking risk flags detected"];
+  }
+
+  return riskFlags.map((flag) => `• ${formatRiskFlagLabel(flag)}`);
+}
+
+function formatDealAlert(listing, evaluation) {
+  const lines = ["🚨 Deal Sniper Alert", ""];
+
+  if (listing.watchName) {
+    lines.push(listing.watchName);
+  }
+  if (listing.title) {
+    lines.push(listing.title);
+  }
+  lines.push("");
+
+  const storeName = formatStoreName(listing.store);
+  if (storeName) {
+    lines.push(`Store: ${storeName}`);
+  }
+  if (listing.price != null) {
+    lines.push(`Price: $${formatMoney(listing.price)}`);
+  }
+  if (evaluation.confidenceScore != null) {
+    lines.push(`Confidence: ${evaluation.confidenceScore}/100`);
+  }
+  if (evaluation.severity) {
+    lines.push(`Severity: ${String(evaluation.severity).toUpperCase()}`);
+  }
+
+  const whyLines = buildWhyThisMattersLines(listing, evaluation);
+  if (whyLines.length > 0) {
+    lines.push("", "Why this matters:");
+    lines.push(...whyLines);
+  }
+
+  lines.push("", "Risk checks:");
+  lines.push(...buildRiskCheckLines(evaluation));
+
+  if (listing.url) {
+    lines.push("", "Link:", listing.url);
+  }
+
+  return lines.join("\n");
+}
+
 function formatAnomalyAlert(listing, evaluation) {
-  const sourceLabel =
-    evaluation.baselineSource === "product"
-      ? "product"
-      : "watch fallback";
-
-  return `🚨 DEAL SNIPER — PRICING ANOMALY (${evaluation.severity.toUpperCase()})
-
-${listing.watchName}
-
-Price: $${listing.price}
-Baseline: $${evaluation.baselineAverage} (${sourceLabel}, ${evaluation.baselineSampleSize} samples)
-Drop: ${evaluation.dropPercent}% below recent observed baseline
-
-${evaluation.explanation}
-
-${listing.title}
-
-${listing.url}`;
+  return formatDealAlert(listing, evaluation);
 }
 
 function formatManualAlert(listing, evaluation) {
-  return `📌 DEAL SNIPER — MANUAL PRICE TARGET
+  return formatDealAlert(listing, evaluation);
+}
 
-${listing.watchName}
+function isUsableBaseline(baseline) {
+  return (
+    baseline &&
+    typeof baseline.averagePrice === "number" &&
+    Number.isFinite(baseline.averagePrice) &&
+    baseline.averagePrice > 0
+  );
+}
 
-Price: $${listing.price}
-Manual target: $${listing.targetPrice}
+function resolveConfidenceBaseline(productBaseline, watchBaseline) {
+  if (
+    isUsableBaseline(productBaseline) &&
+    (productBaseline.marketSampleSize ?? 0) >= 10
+  ) {
+    return { baseline: productBaseline, baselineSource: "product" };
+  }
 
-${evaluation.explanation}
+  if (isUsableBaseline(watchBaseline)) {
+    return { baseline: watchBaseline, baselineSource: "watch" };
+  }
 
-${listing.title}
+  if (isUsableBaseline(productBaseline)) {
+    return { baseline: productBaseline, baselineSource: "product" };
+  }
 
-${listing.url}`;
+  return { baseline: null, baselineSource: null };
+}
+
+function buildAlertEvaluation(listing, productBaseline, watchBaseline, confidence) {
+  const productStrong =
+    isUsableBaseline(productBaseline) &&
+    (productBaseline.marketSampleSize ?? 0) >= 10;
+  const { baseline, baselineSource } = productStrong
+    ? { baseline: productBaseline, baselineSource: "product" }
+    : resolveConfidenceBaseline(productBaseline, watchBaseline);
+
+  const dropPercent =
+    baseline &&
+    typeof listing.price === "number" &&
+    Number.isFinite(listing.price) &&
+    baseline.averagePrice > 0
+      ? Number(
+          ((1 - listing.price / baseline.averagePrice) * 100).toFixed(1)
+        )
+      : null;
+
+  const reasons = [...confidence.reasons];
+  const explanation = reasons.join(" ");
+  const manualOnly =
+    reasons.some((reason) => /manual target/i.test(reason)) &&
+    !reasons.some((reason) => /baseline/i.test(reason));
+
+  return {
+    shouldAlert: confidence.shouldAlert,
+    severity: confidence.severity === "none" ? null : confidence.severity,
+    baselineSource,
+    baselineAverage: baseline?.averagePrice ?? null,
+    baselineSampleSize: baseline?.marketSampleSize ?? 0,
+    baselineLowestSeen: baseline?.lowestSeen ?? null,
+    dropPercent,
+    reasons,
+    explanation,
+    confidenceScore: confidence.confidenceScore,
+    riskFlags: confidence.riskFlags,
+    alertType: manualOnly ? "manual" : "anomaly",
+  };
 }
 
 async function sendAlertIfAllowed(listing, message, stats) {
@@ -179,59 +370,47 @@ async function processListingAlerts(listings, watchBaselineBefore, stats) {
       listing.store,
       listing.productKey
     );
-    const anomaly = evaluateAnomaly({
-      listing,
-      productBaseline,
-      watchBaseline: watchBaselineBefore,
+    const confidence = evaluateDealConfidence({
+      product: listing,
+      price: listing.price,
+      baseline: productBaseline,
+      watch: {
+        name: listing.watchName,
+        store: listing.store,
+        targetPrice: listing.targetPrice,
+        baseline: watchBaselineBefore,
+      },
+      checkedAt: listing.checkedAt,
     });
 
-    if (anomaly.shouldAlert) {
-      stats.alerts += 1;
-      const telegramSent = await sendAlertIfAllowed(
-        listing,
-        formatAnomalyAlert(listing, anomaly),
-        stats
-      );
-      const alertIdentity = resolveAlertStateKey(listing);
-
-      outcomes.set(listing.url, {
-        alert: true,
-        alertType: "anomaly",
-        alertSeverity: anomaly.severity,
-        alertExplanation: anomaly.explanation,
-        alertDropPercent: anomaly.dropPercent,
-        alertBaselineSource: anomaly.baselineSource,
-        alertBaselineAverage: anomaly.baselineAverage,
-        alertBaselineSampleSize: anomaly.baselineSampleSize,
-        alertStateKey: alertIdentity.alertStateKey,
-        alertStateKeySource: alertIdentity.alertStateKeySource,
-        telegramSent,
-      });
+    if (!confidence.shouldAlert) {
+      maybeAppendConfidenceAudit({ listing, confidence });
       continue;
     }
 
-    const manual = evaluateManualTarget({ listing });
-    if (!manual.shouldAlert) {
-      continue;
-    }
+    const evaluation = buildAlertEvaluation(
+      listing,
+      productBaseline,
+      watchBaselineBefore,
+      confidence
+    );
 
     stats.alerts += 1;
-    const telegramSent = await sendAlertIfAllowed(
-      listing,
-      formatManualAlert(listing, manual),
-      stats
-    );
+    const message = formatDealAlert(listing, evaluation);
+    const telegramSent = await sendAlertIfAllowed(listing, message, stats);
     const alertIdentity = resolveAlertStateKey(listing);
 
     outcomes.set(listing.url, {
       alert: true,
-      alertType: "manual",
-      alertSeverity: null,
-      alertExplanation: manual.explanation,
-      alertDropPercent: null,
-      alertBaselineSource: null,
-      alertBaselineAverage: null,
-      alertBaselineSampleSize: null,
+      alertType: evaluation.alertType,
+      alertSeverity: evaluation.severity,
+      alertExplanation: evaluation.explanation,
+      alertDropPercent: evaluation.dropPercent,
+      alertBaselineSource: evaluation.baselineSource,
+      alertBaselineAverage: evaluation.baselineAverage,
+      alertBaselineSampleSize: evaluation.baselineSampleSize,
+      alertConfidenceScore: evaluation.confidenceScore,
+      alertRiskFlags: evaluation.riskFlags,
       alertStateKey: alertIdentity.alertStateKey,
       alertStateKeySource: alertIdentity.alertStateKeySource,
       telegramSent,
@@ -278,6 +457,7 @@ module.exports = {
   updateWatchBaselineAfter,
   processListingAlerts,
   annotateHistoryRow,
+  formatDealAlert,
   formatAnomalyAlert,
   formatManualAlert,
   sendAlertIfAllowed,

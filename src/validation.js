@@ -1,4 +1,6 @@
 const { validateStorageCapacity } = require("./storage-capacity");
+const { titleHasExcludedTerm } = require("./exclusion-terms");
+const { titleMatchesKitLayout } = require("./ram-layout");
 
 function titleHasCapacityGB(title, capacityGB) {
   const pattern = new RegExp(`\\b${capacityGB}\\s*gb\\b`, "i");
@@ -20,31 +22,6 @@ function titleIncludesTerm(title, term) {
   }
 
   return false;
-}
-
-function titleMatchesKitLayout(title, layout) {
-  const parts = layout.toLowerCase().split("x");
-  if (parts.length !== 2) return false;
-
-  const modules = parts[0].trim();
-  const perModuleGB = parts[1].trim();
-  const pattern = new RegExp(
-    `\\(\\s*${modules}\\s*x\\s*${perModuleGB}\\s*gb\\s*\\)|` +
-      `\\b${modules}\\s*x\\s*${perModuleGB}\\s*gb\\b|` +
-      `\\b${modules}x${perModuleGB}\\s*gb\\b`,
-    "i"
-  );
-
-  return pattern.test(title);
-}
-
-function titleHasExcludedTerm(title, term) {
-  const titleLower = title.toLowerCase();
-  const termLower = term.toLowerCase();
-  const escaped = termLower.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const pattern = new RegExp(`\\b${escaped.replace(/\s+/g, "\\s+")}\\b`, "i");
-
-  return pattern.test(titleLower);
 }
 
 function validateListingTitle(title, requirements) {

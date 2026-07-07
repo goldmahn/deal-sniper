@@ -9,6 +9,7 @@ data/price-history.jsonl
 data/price-history-*.jsonl
 data/alert-state.json
 data/health-alert-state.json
+data/confidence-audit.jsonl
 data/*.backup*
 data/*backup*
 

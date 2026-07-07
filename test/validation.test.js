@@ -140,6 +140,72 @@ test("mustInclude capacity terms are not special-cased in mustInclude anymore", 
   assert.equal(withStorage.validationPassed, false);
 });
 
+const DDR4_64GB_REQUIREMENTS = {
+  generation: "DDR4",
+  totalCapacityGB: 64,
+  allowedKitLayouts: ["2x32"],
+  excludeTerms: [
+    "SO-DIMM",
+    "SODIMM",
+    "Laptop",
+    "Notebook",
+    "Mac",
+    "ECC",
+    "Registered",
+    "RDIMM",
+    "Server",
+    "Refurbished",
+  ],
+};
+
+test("DDR4 64GB watch accepts desktop 2x32 kits from common brands", () => {
+  const titles = [
+    "Kingston FURY Beast 64GB (2 x 32GB) 3600MHz DDR4 CL18 Desktop Memory Kit",
+    "Crucial Pro 64GB Kit (2x32GB) DDR4 3200MHz CL22 Desktop Memory",
+    "G.SKILL Ripjaws V Series 64GB (2 x 32GB) 288-Pin PC RAM DDR4 3600 (PC4 28800)",
+    "CORSAIR Vengeance LPX 64GB (2x32GB) DDR4 3600 (PC4-28800) C18 Dual Channel Desktop Memory",
+    "TeamGroup T-Create Classic 64GB Kit (2 x 32GB) 3200MHz (PC4 25600) CL22 DDR4 Desktop Memory",
+    "Silicon Power XPOWER Zenith RGB 64GB (2x32GB) 3600MHz DDR4 CL18 Desktop Memory",
+    "Patriot Viper Steel 64GB (2 x 32GB) 3600MHz DDR4 C18 Desktop Gaming Memory Kit",
+    "Crucial 32GB x 2 DDR4 3600 64GB Desktop Memory Kit Unbuffered Non-ECC UDIMM",
+    "ADATA 32GB 2-Pack DDR4 3600 Desktop Memory 64GB Kit",
+    "KingSpec Kit of 2 32GB DDR4 3600 Desktop Memory 64GB",
+  ];
+
+  for (const title of titles) {
+    const result = validateListingTitle(title, DDR4_64GB_REQUIREMENTS);
+    assert.equal(result.validationPassed, true, title);
+  }
+});
+
+test("DDR4 64GB watch rejects wrong layouts and capacity kits", () => {
+  const rejectTitles = [
+    "CORSAIR Vengeance LPX 64GB (4 x 16GB) 288-Pin PC RAM DDR4 3600 Desktop Memory",
+    "G.SKILL Ripjaws 32GB (2 x 16GB) 288-Pin DDR4 3600 Desktop Memory",
+    "ADATA 128GB (4 x 32GB) 288-Pin DDR4 3200 Desktop Memory",
+    "KingSpec DDR4 64GB 1 x 64GB Desktop Memory Module",
+  ];
+
+  for (const title of rejectTitles) {
+    const result = validateListingTitle(title, DDR4_64GB_REQUIREMENTS);
+    assert.equal(result.validationPassed, false, title);
+  }
+});
+
+test("DDR4 64GB watch rejects laptop SO-DIMM, ECC/server, and refurbished listings", () => {
+  const rejectTitles = [
+    "Crucial 64GB Kit (2x32GB) DDR4 3200MHz Laptop SO-DIMM Memory",
+    "Kingston 64GB (2 x 32GB) DDR4 3200 ECC Registered Server Memory RDIMM",
+    "REFURBISHED Corsair Vengeance LPX 64GB (2x32GB) DDR4 3600 Desktop Memory",
+    "Corsair Vengeance DDR5 64GB (2 x 32GB) 6000MHz Desktop Memory",
+  ];
+
+  for (const title of rejectTitles) {
+    const result = validateListingTitle(title, DDR4_64GB_REQUIREMENTS);
+    assert.equal(result.validationPassed, false, title);
+  }
+});
+
 test("4TB NVMe SSD watch rejects external and SATA listings", () => {
   const requirements = {
     storageCapacityTB: 4,

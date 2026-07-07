@@ -13,7 +13,17 @@
     "smoke:microcenter:headed": "node scripts/microcenter-smoke-test.js --headed",
     "smoke:bhphoto": "node scripts/bhphoto-smoke-test.js",
     "smoke:bhphoto:headed": "node scripts/bhphoto-smoke-test.js --headed",
-    "report:nvme": "node scripts/report-nvme.js"
+    "smoke:bh": "node scripts/bh-smoke-test.js",
+    "smoke:bh:headed": "node scripts/bh-smoke-test.js --headed",
+    "smoke:bestbuy": "node scripts/bestbuy-smoke-test.js",
+    "smoke:bestbuy:headed": "node scripts/bestbuy-smoke-test.js --headed",
+    "smoke:adorama": "node scripts/adorama-smoke-test.js",
+    "smoke:adorama:headed": "node scripts/adorama-smoke-test.js --headed",
+    "report:nvme": "node scripts/report-nvme.js",
+    "confidence:audit:stats": "node scripts/confidence-audit-stats.js",
+    "hygiene:report": "node scripts/hygiene-report.js",
+    "report:baselines": "node scripts/baseline-report.js",
+    "diagnose:ddr4-search": "node scripts/compare-ddr4-search-urls.js"
   },
   "keywords": [],
   "author": "",

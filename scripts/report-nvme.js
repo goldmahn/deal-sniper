@@ -315,7 +315,7 @@ function investigateLowestPrice(listings) {
     listing.price < min.price ? listing : min
   );
 
-  let verdict = "legitimate_4tb";
+  let verdict = "legitimate";
   const capacityStatus = lowest.capacityAssessment.status;
 
   if (capacityStatus === "wrong_capacity" || capacityStatus === "missing_capacity") {
@@ -329,10 +329,10 @@ function investigateLowestPrice(listings) {
   return { listing: lowest, verdict };
 }
 
-function verdictLabel(verdict) {
+function verdictLabel(verdict, capacityTB = DEFAULT_CAPACITY_TB) {
   switch (verdict) {
-    case "legitimate_4tb":
-      return "Legitimate 4TB NVMe SSD";
+    case "legitimate":
+      return `Legitimate ${capacityTB}TB NVMe SSD`;
     case "misclassified_item":
       return "Misclassified item (wrong capacity or search pollution)";
     case "marketplace_anomaly":
@@ -500,7 +500,7 @@ function runReport(root = path.join(__dirname, ".."), options = parseReportOptio
     console.log(`URL: ${listing.url}`);
     console.log(`Capacity bucket: ${listing.capacityBucket}`);
     console.log(`Capacity check: ${listing.capacityAssessment.summary}`);
-    console.log(`Verdict: ${verdictLabel(verdict)}`);
+    console.log(`Verdict: ${verdictLabel(verdict, capacityTB)}`);
     console.log("");
   }
 
@@ -545,5 +545,7 @@ if (require.main === module) {
 module.exports = {
   runReport,
   parseReportOptions,
+  verdictLabel,
+  investigateLowestPrice,
   DEFAULT_CAPACITY_TB,
 };
