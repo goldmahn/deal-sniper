@@ -1,3 +1,7 @@
+const {
+  isSubDollarAgainstLargeBaseline,
+} = require("./impossible-price");
+
 const MIN_BASELINE_SAMPLES = 10;
 
 const DROP_TIER_55 = 0.55;
@@ -89,11 +93,7 @@ function collectRiskFlags({ product, price, baseline, watchBaseline }) {
     null;
 
   if (
-    isValidPrice(price) &&
-    price > 0 &&
-    referenceAverage != null &&
-    price < 1 &&
-    referenceAverage >= 50
+    isSubDollarAgainstLargeBaseline(price, referenceAverage)
   ) {
     riskFlags.push("impossible_price");
   }

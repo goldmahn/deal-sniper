@@ -13,8 +13,14 @@ if (testFiles.length === 0) {
   process.exit(1);
 }
 
-const result = spawnSync(process.execPath, ["--test", ...testFiles], {
-  stdio: "inherit",
-});
+const isolateLogs = join(__dirname, "..", "test", "setup-isolated-logs.js");
+
+const result = spawnSync(
+  process.execPath,
+  ["-r", isolateLogs, "--test", ...testFiles],
+  {
+    stdio: "inherit",
+  }
+);
 
 process.exit(result.status ?? 1);
