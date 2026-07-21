@@ -31,7 +31,7 @@ npm run report:historical-evidence -- [options]
 | `--baselines <path>` | Override `data/baselines.json` |
 | `--product-baselines <path>` | Override `data/product-baselines.json` |
 | `--products <path>` | Override `data/products.json` |
-| `--output <path>` | Write report to this path (fails if the file already exists; refuses paths whose parent directory is `data/`) |
+| `--output <path>` | Write report to this path (fails if the file already exists; refuses any path inside the repository `data/` tree, including nested paths such as `data/reports/out.md`) |
 | `--include-generated-at` | Add a non-deterministic `generatedAt` header (omit for fixture-stable output) |
 | `--help` | Show usage |
 
@@ -61,9 +61,11 @@ Primary “credible retrospective anomaly candidate” ranking requires at least
 - Valid positive price
 - Valid positive observation-time `baselineAverage`
 - `validationPassed === true` at the max-discount observation
-- Not an impossible / non-positive price
+- Not an impossible price, including:
+  - non-finite or non-positive prices
+  - positive prices below **$1** when the observation-time baseline is a strong sample (`marketSampleSize >= 10`) and `baselineAverage >= $50` (same numeric rule as the live confidence `impossible_price` safeguard in `src/impossible-price.js`)
 
-Identity confidence, candidate status, and dedupe role are disclosed. Ranking is by **distinct product/watch groups**, not raw row spam.
+Identity confidence, **watch-candidate** status (`isWatchCandidate`), and dedupe role are disclosed. `isWatchCandidate` is **not** alert eligibility; history rows do not persist alert-eligibility, so the report labels it `unknown` and only counts observed `alert=true` sends. Ranking is by **distinct product/watch groups**, not raw row spam.
 
 Language used: **retrospective anomaly candidate — requires verification**. The report does not label confirmed retailer mistakes.
 

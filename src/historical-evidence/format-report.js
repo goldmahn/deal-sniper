@@ -30,7 +30,8 @@ function formatCandidate(row, index) {
     `   grouping: ${row.grouping} (${row.groupingConfidence})`,
     `   minPrice: ${money(row.minPrice)}  priceAtMaxDiscount: ${money(row.priceAtMaxDiscount)}`,
     `   maxDiscountFromBaseline: ${pct(row.maxDiscountFromBaselinePercent)}  baseline@then: ${money(row.baselineAtMaxDiscount)}  samples@then: ${row.sampleSizeAtMaxDiscount ?? "n/a"}`,
-    `   observations: ${row.observationCount}  candidates: ${row.candidateCount}  alertTrue: ${row.alertTrueCount}  everAlertEligible: ${row.everAlertEligible}`,
+    `   observations: ${row.observationCount}  watchCandidates: ${row.candidateCount}  alertTrue: ${row.alertTrueCount}  everWatchCandidate: ${row.everWatchCandidate}`,
+    `   alertEligibility: unknown (not persisted on history rows; alertTrue counts observed sends only)`,
     `   first: ${row.firstCheckedAt ?? "n/a"}  last: ${row.lastCheckedAt ?? "n/a"}  atMaxDiscount: ${row.checkedAtAtMaxDiscount ?? "n/a"}`,
     `   identityConfidence: ${row.identityConfidence ?? "(none)"}  validationPassed@max: ${row.validationPassedAtMaxDiscount}  candidate@max: ${row.isWatchCandidateAtMaxDiscount}  dedupe@max: ${row.dedupeRoleAtMaxDiscount ?? "(none)"}`,
     `   credibility: ${row.credibilityPassed ? "passed" : `rejected (${row.credibilityRejectReason})`}`,
@@ -73,8 +74,9 @@ function formatReport(model) {
     "  - valid positive price",
     "  - valid positive observation-time baselineAverage",
     "  - validationPassed === true at the max-discount observation",
-    "  - not an impossible/non-positive price",
-    "Also disclosed: identityConfidence, candidate status, dedupe role.",
+    "  - not an impossible/non-positive price (includes sub-$1 prices vs strong-sample baselines >= $50)",
+    "Also disclosed: identityConfidence, watch-candidate status, dedupe role.",
+    "isWatchCandidate is not alert eligibility; alert eligibility is unknown unless an alert was observed (alert=true).",
     "Ranking is by distinct product/watch groups (max discount desc, min price asc, watch/correlation tie-break).",
     ""
   );

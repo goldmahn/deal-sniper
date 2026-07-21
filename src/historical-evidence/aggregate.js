@@ -113,7 +113,7 @@ function updateGroup(aggregator, observation) {
       firstCheckedAt: null,
       lastCheckedAt: null,
       schemaGenerations: createCounterMap(),
-      everAlertEligible: false,
+      everWatchCandidate: false,
       sawMissingOrImpossiblePrice: false,
     };
     aggregator.groups.set(key, group);
@@ -122,7 +122,7 @@ function updateGroup(aggregator, observation) {
   group.observationCount += 1;
   if (observation.isWatchCandidate === true) {
     group.candidateCount += 1;
-    group.everAlertEligible = true;
+    group.everWatchCandidate = true;
   }
   if (observation.alert === true) {
     group.alertTrueCount += 1;

@@ -2,6 +2,8 @@ const {
   buildHistoricalEvidenceReport,
   writeReportOutput,
   DEFAULT_LIMITATIONS,
+  isPathInsideDirectory,
+  getRepositoryDataDir,
 } = require("./build-report");
 const {
   parseHistoricalEvidenceArgs,
@@ -17,7 +19,11 @@ const {
   classifySchemaGeneration,
 } = require("./normalize");
 const { redactProductKey, redactTitleFragment } = require("./redact");
-const { passesCredibilityGates, compareCandidates, rankGroups } = require("./rank");
+const {
+  passesCredibilityGates,
+  compareCandidates,
+  rankGroups,
+} = require("./rank");
 const { resolveHistoryFiles } = require("./discover");
 
 module.exports = {
@@ -37,4 +43,6 @@ module.exports = {
   compareCandidates,
   rankGroups,
   resolveHistoryFiles,
+  isPathInsideDirectory,
+  getRepositoryDataDir,
 };

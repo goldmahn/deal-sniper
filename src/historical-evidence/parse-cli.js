@@ -133,12 +133,12 @@ Options:
   --baselines <path>          Override baselines.json
   --product-baselines <path>  Override product-baselines.json
   --products <path>           Override products.json
-  --output <path>             Write report to this path (fails if exists)
+  --output <path>             Write report to this path (fails if exists; rejects any path under repo data/)
   --include-generated-at      Include a non-deterministic generatedAt header
   --help                      Show this help
 
 Default history: latest monthly data/price-history-YYYY-MM.jsonl only.
-Does not write under data/. Refuses to overwrite an existing --output file.
+Does not write under data/ (including nested paths). Refuses to overwrite an existing --output file.
 `;
 }
 

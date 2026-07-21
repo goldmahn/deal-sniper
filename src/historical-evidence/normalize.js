@@ -4,6 +4,7 @@ const {
   deriveBaselineRatios,
   isValidPositivePrice,
 } = require("./ratios");
+const { isImpossiblePrice } = require("../impossible-price");
 
 const SCHEMA_LEGACY = "legacy";
 const SCHEMA_MONTHLY_PRE_IDENTITY = "monthly-pre-identity";
@@ -64,14 +65,9 @@ function buildGroupKey(observation) {
   };
 }
 
-function hasImpossiblePrice(price) {
-  if (price == null) {
-    return false;
-  }
-  if (typeof price !== "number" || !Number.isFinite(price)) {
-    return true;
-  }
-  return price <= 0;
+/** Thin wrapper around shared {@link isImpossiblePrice}. */
+function hasImpossiblePrice(price, baselineAverage, marketSampleSize) {
+  return isImpossiblePrice(price, { baselineAverage, marketSampleSize });
 }
 
 /**
@@ -80,8 +76,7 @@ function hasImpossiblePrice(price) {
  */
 function normalizeObservation(raw, { sourceFile, sourceLabel } = {}) {
   const schemaGeneration = classifySchemaGeneration(raw);
-  const watchName =
-    raw.watchName ?? raw.name ?? null;
+  const watchName = raw.watchName ?? raw.name ?? null;
   const store = raw.store ?? null;
   const productKey =
     typeof raw.productKey === "string" && raw.productKey.length > 0
@@ -89,11 +84,15 @@ function normalizeObservation(raw, { sourceFile, sourceLabel } = {}) {
       : null;
   const price = raw.price;
   const baselineAverage = raw.baselineAverage;
+  const marketSampleSize =
+    typeof raw.marketSampleSize === "number" ? raw.marketSampleSize : null;
   const ratios = deriveBaselineRatios(price, baselineAverage);
   const checkedAt =
     typeof raw.checkedAt === "string" && raw.checkedAt.length > 0
       ? raw.checkedAt
       : null;
+  const normalizedBaseline =
+    typeof baselineAverage === "number" ? baselineAverage : null;
 
   const observation = {
     sourceFile: sourceFile ?? null,
@@ -112,8 +111,7 @@ function normalizeObservation(raw, { sourceFile, sourceLabel } = {}) {
         : baselineAverage == null
           ? null
           : baselineAverage,
-    marketSampleSize:
-      typeof raw.marketSampleSize === "number" ? raw.marketSampleSize : null,
+    marketSampleSize,
     targetPrice: typeof raw.targetPrice === "number" ? raw.targetPrice : null,
     validationPassed:
       typeof raw.validationPassed === "boolean" ? raw.validationPassed : null,
@@ -129,7 +127,10 @@ function normalizeObservation(raw, { sourceFile, sourceLabel } = {}) {
     priceToBaselineRatio: ratios.priceToBaselineRatio,
     discountFromBaselinePercent: ratios.discountFromBaselinePercent,
     ratioFailureReason: ratios.reason,
-    impossiblePrice: hasImpossiblePrice(price),
+    impossiblePrice: isImpossiblePrice(price, {
+      baselineAverage: normalizedBaseline,
+      marketSampleSize,
+    }),
     usablePrice: isValidPositivePrice(price),
     // Private fields used only for grouping/redaction — stripped before report examples
     _url: typeof raw.url === "string" ? raw.url : null,

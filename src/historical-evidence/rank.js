@@ -52,7 +52,8 @@ function summarizeGroupForReport(group) {
     observationCount: finalized.observationCount,
     candidateCount: finalized.candidateCount,
     alertTrueCount: finalized.alertTrueCount,
-    everAlertEligible: finalized.everAlertEligible,
+    everWatchCandidate: finalized.everWatchCandidate,
+    // History rows do not persist alert-eligibility; only observed alert=true and watch-candidate flags.
     minPrice: finalized.minPrice,
     priceAtMaxDiscount: finalized.priceAtMaxDiscount,
     maxDiscountFromBaselinePercent: finalized.maxDiscount,

@@ -190,16 +190,47 @@ async function buildHistoricalEvidenceReport({
   };
 }
 
-function writeReportOutput(text, outputPath) {
+/**
+ * Path containment: true when `target` is `dir` or a descendant of `dir`.
+ * Uses path.relative — not immediate-parent basename matching — so nested
+ * paths like data/reports/out.md are blocked.
+ */
+function isPathInsideDirectory(targetPath, directoryPath) {
+  const resolvedTarget = path.resolve(targetPath);
+  const resolvedDir = path.resolve(directoryPath);
+  if (resolvedTarget === resolvedDir) {
+    return true;
+  }
+  const relative = path.relative(resolvedDir, resolvedTarget);
+  return (
+    relative !== "" &&
+    !relative.startsWith("..") &&
+    !path.isAbsolute(relative)
+  );
+}
+
+function getRepositoryDataDir() {
+  return path.resolve(path.join(__dirname, "..", "..", "data"));
+}
+
+function writeReportOutput(
+  text,
+  outputPath,
+  { blockedDataDirs = [getRepositoryDataDir()] } = {}
+) {
   if (!outputPath) {
     return { wrote: false, path: null };
   }
 
   const resolved = path.resolve(outputPath);
-  if (path.basename(path.dirname(resolved)) === "data") {
-    const error = new Error("Refusing to write report output under data/");
-    error.code = "OUTPUT_IN_DATA";
-    throw error;
+  for (const dataDir of blockedDataDirs) {
+    if (isPathInsideDirectory(resolved, dataDir)) {
+      const error = new Error(
+        `Refusing to write report output under data/: ${resolved}`
+      );
+      error.code = "OUTPUT_IN_DATA";
+      throw error;
+    }
   }
 
   if (fs.existsSync(resolved)) {
@@ -218,5 +249,7 @@ function writeReportOutput(text, outputPath) {
 module.exports = {
   buildHistoricalEvidenceReport,
   writeReportOutput,
+  isPathInsideDirectory,
+  getRepositoryDataDir,
   DEFAULT_LIMITATIONS,
 };

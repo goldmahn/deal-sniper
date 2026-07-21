@@ -18,7 +18,13 @@ const {
   passesCredibilityGates,
   compareCandidates,
   resolveHistoryFiles,
+  isPathInsideDirectory,
+  getRepositoryDataDir,
 } = require("../src/historical-evidence");
+const {
+  isImpossiblePrice,
+  isSubDollarAgainstLargeBaseline,
+} = require("../src/impossible-price");
 const {
   getProductionLogPath,
   getConfiguredLogRoot,
@@ -428,7 +434,141 @@ test("CLI parse supports repeatable history and rejects unknown flags", () => {
   );
 });
 
-test("output file refuses overwrite and never mutates source inputs", async () => {
+test("sub-dollar prices against strong baselines are impossible and excluded from credible ranking", async () => {
+  const root = makeFixtureRoot();
+  const history = path.join(root, "data", "price-history-2026-07.jsonl");
+  writeJsonl(history, [
+    modernRow({
+      checkedAt: "2026-07-10T00:00:00.000Z",
+      price: 0.99,
+      baselineAverage: 199.99,
+      marketSampleSize: 50,
+      productKey: "newegg:item:SUBDOLLAR1",
+      title: "Suspicious sub-dollar listing",
+      url: "https://www.newegg.com/p/SUBDOLLAR1",
+      validationPassed: true,
+      isWatchCandidate: true,
+    }),
+    modernRow({
+      checkedAt: "2026-07-11T00:00:00.000Z",
+      price: 80,
+      baselineAverage: 100,
+      marketSampleSize: 50,
+      productKey: "newegg:item:NORMAL1",
+      title: "Normal credible candidate listing",
+      url: "https://www.newegg.com/p/NORMAL1",
+      validationPassed: true,
+      isWatchCandidate: true,
+    }),
+    // Below $1 but weak sample — not the live strong-baseline gate
+    modernRow({
+      checkedAt: "2026-07-12T00:00:00.000Z",
+      price: 0.5,
+      baselineAverage: 100,
+      marketSampleSize: 3,
+      productKey: "newegg:item:WEAKSAMPLE",
+      title: "Weak sample sub-dollar",
+      url: "https://www.newegg.com/p/WEAKSAMPLE",
+      validationPassed: true,
+      isWatchCandidate: false,
+    }),
+  ]);
+  fs.writeFileSync(path.join(root, "data", "products.json"), "[]");
+  fs.writeFileSync(path.join(root, "data", "baselines.json"), "{}");
+  fs.writeFileSync(path.join(root, "data", "product-baselines.json"), "{}");
+
+  assert.equal(
+    isSubDollarAgainstLargeBaseline(0.99, 199.99),
+    true
+  );
+  assert.equal(isImpossiblePrice(0.99, { baselineAverage: 199.99, marketSampleSize: 50 }), true);
+  assert.equal(isImpossiblePrice(0.99, { baselineAverage: 199.99, marketSampleSize: 3 }), false);
+
+  const obs = normalizeObservation(
+    modernRow({
+      price: 0.99,
+      baselineAverage: 199.99,
+      marketSampleSize: 50,
+    })
+  );
+  assert.equal(obs.impossiblePrice, true);
+
+  const { model, text } = await buildHistoricalEvidenceReport({
+    root,
+    historyPaths: [history],
+  });
+
+  assert.ok(
+    model.rankings.credibleCandidates.every(
+      (row) =>
+        !(
+          typeof row.priceAtMaxDiscount === "number" &&
+          row.priceAtMaxDiscount > 0 &&
+          row.priceAtMaxDiscount < 1 &&
+          row.sampleSizeAtMaxDiscount >= 10 &&
+          row.baselineAtMaxDiscount >= 50
+        )
+    )
+  );
+  assert.ok(
+    model.rankings.missingOrImpossiblePrice.some(
+      (row) =>
+        typeof row.priceAtMaxDiscount === "number" &&
+        row.priceAtMaxDiscount > 0 &&
+        row.priceAtMaxDiscount < 1
+    )
+  );
+  assert.ok(
+    !model.rankings.credibleCandidates.some((row) =>
+      (row.titleFragment || "").includes("Suspicious sub-dollar")
+    )
+  );
+  assert.match(text, /impossible/i);
+});
+
+test("everWatchCandidate reflects isWatchCandidate, not alert eligibility", async () => {
+  const root = makeFixtureRoot();
+  const history = path.join(root, "data", "price-history-2026-07.jsonl");
+  writeJsonl(history, [
+    modernRow({
+      productKey: "newegg:item:CAND1",
+      isWatchCandidate: true,
+      alert: false,
+      price: 40,
+      baselineAverage: 100,
+    }),
+    modernRow({
+      productKey: "newegg:item:CAND1",
+      isWatchCandidate: false,
+      alert: false,
+      price: 45,
+      baselineAverage: 100,
+      checkedAt: "2026-07-11T00:00:00.000Z",
+    }),
+  ]);
+  fs.writeFileSync(path.join(root, "data", "products.json"), "[]");
+  fs.writeFileSync(path.join(root, "data", "baselines.json"), "{}");
+  fs.writeFileSync(path.join(root, "data", "product-baselines.json"), "{}");
+
+  const { model, text } = await buildHistoricalEvidenceReport({
+    root,
+    historyPaths: [history],
+  });
+
+  const group = model.rankings.credibleCandidates.find(
+    (row) => row.observationCount === 2
+  );
+  assert.ok(group);
+  assert.equal(group.everWatchCandidate, true);
+  assert.equal(group.candidateCount, 1);
+  assert.equal(group.alertTrueCount, 0);
+  assert.equal(Object.prototype.hasOwnProperty.call(group, "everAlertEligible"), false);
+  assert.match(text, /everWatchCandidate: true/);
+  assert.match(text, /alertEligibility: unknown/);
+  assert.doesNotMatch(text, /everAlertEligible/);
+});
+
+test("output path containment blocks repo/fixture data trees including nested paths", async () => {
   const root = makeFixtureRoot();
   const history = path.join(root, "data", "price-history-2026-07.jsonl");
   writeJsonl(history, [modernRow({ price: 40, baselineAverage: 100 })]);
@@ -443,13 +583,56 @@ test("output file refuses overwrite and never mutates source inputs", async () =
     historyPaths: [history],
   });
 
+  const fixtureData = path.join(root, "data");
+  const opts = { blockedDataDirs: [fixtureData, getRepositoryDataDir()] };
+
   const out = path.join(root, "report-out.txt");
-  writeReportOutput(text, out);
+  writeReportOutput(text, out, opts);
   assert.ok(fs.existsSync(out));
   assert.throws(
-    () => writeReportOutput(text, out),
+    () => writeReportOutput(text, out, opts),
     (error) => error.code === "OUTPUT_EXISTS"
   );
+
+  // Direct under data/
+  assert.throws(
+    () => writeReportOutput(text, path.join(fixtureData, "should-not-write.txt"), opts),
+    (error) => error.code === "OUTPUT_IN_DATA"
+  );
+  // Nested under data/
+  assert.throws(
+    () =>
+      writeReportOutput(
+        text,
+        path.join(fixtureData, "reports", "nested-report.md"),
+        opts
+      ),
+    (error) => error.code === "OUTPUT_IN_DATA"
+  );
+  // Repository data tree (nested)
+  assert.throws(
+    () =>
+      writeReportOutput(
+        text,
+        path.join(getRepositoryDataDir(), "reports", "nested-report.md"),
+        opts
+      ),
+    (error) => error.code === "OUTPUT_IN_DATA"
+  );
+
+  // Sibling of data/ is allowed
+  const sibling = path.join(root, "reports", "ok-report.md");
+  writeReportOutput(text, sibling, opts);
+  assert.ok(fs.existsSync(sibling));
+
+  // Similarly named non-data directory is allowed
+  const lookalike = path.join(root, "data-archive", "ok-report.md");
+  writeReportOutput(text, lookalike, opts);
+  assert.ok(fs.existsSync(lookalike));
+
+  assert.equal(isPathInsideDirectory(path.join(fixtureData, "a", "b"), fixtureData), true);
+  assert.equal(isPathInsideDirectory(path.join(root, "data-archive", "x"), fixtureData), false);
+  assert.equal(isPathInsideDirectory(path.join(root, "reports", "x"), fixtureData), false);
 
   const afterHash = crypto
     .createHash("sha256")
@@ -458,11 +641,6 @@ test("output file refuses overwrite and never mutates source inputs", async () =
   const afterStat = fs.statSync(history);
   assert.equal(afterHash, beforeHash);
   assert.equal(afterStat.mtimeMs, beforeStat.mtimeMs);
-
-  assert.throws(
-    () => writeReportOutput(text, path.join(root, "data", "should-not-write.txt")),
-    (error) => error.code === "OUTPUT_IN_DATA"
-  );
 });
 
 test("unit tests do not touch production monthly log path while building report fixtures", async () => {
