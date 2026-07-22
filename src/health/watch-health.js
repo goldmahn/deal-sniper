@@ -119,17 +119,29 @@ function evaluateWatchHealth({
   };
 }
 
-function buildWatchHealthLayer({ watches, priceHistoryRows, baselines, logEvents, scanDurationSec }) {
+function buildWatchHealthLayer({
+  watches,
+  priceHistoryRows,
+  historyEvidence = null,
+  baselines,
+  logEvents,
+  scanDurationSec,
+}) {
   const scanWindows = getScanWindowsFromEvents(logEvents);
   const latestScanWindow = scanWindows[scanWindows.length - 1] ?? null;
 
   const watchHealth = watches.map((watch) => {
-    const batchHistory = buildWatchBatchHistory(
-      priceHistoryRows,
-      watch.name,
-      8,
-      scanWindows
-    );
+    let batchHistory;
+    if (historyEvidence?.watchBatchHistories) {
+      batchHistory = historyEvidence.watchBatchHistories.get(watch.name) ?? [];
+    } else {
+      batchHistory = buildWatchBatchHistory(
+        priceHistoryRows ?? [],
+        watch.name,
+        8,
+        scanWindows
+      );
+    }
     const baselineKey = `${watch.store}:${watch.name}`;
     return evaluateWatchHealth({
       watch,

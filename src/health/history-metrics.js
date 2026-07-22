@@ -43,6 +43,9 @@ function latestScanWindow(events) {
 }
 
 function loadPriceHistoryRows(root, ym = yearMonth()) {
+  // DEPRECATED for production health: buildHealthReport streams via
+  // collectHealthHistoryEvidenceSync. Kept only as a test/oracle helper for
+  // equivalence harnesses — do not call from the live watcher path.
   const historyPath = priceHistoryPath(root, ym);
   if (!fs.existsSync(historyPath)) {
     return [];

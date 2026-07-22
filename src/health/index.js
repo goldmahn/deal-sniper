@@ -9,7 +9,10 @@ const { buildWatchHealthLayer } = require("./watch-health");
 const { buildStoreHealthLayer } = require("./store-health");
 const { buildDataHealthLayer } = require("./data-health");
 const { buildSystemHealthLayer } = require("./system-health");
-const { loadPriceHistoryRows } = require("./history-metrics");
+const {
+  collectHealthHistoryEvidenceSync,
+  collectHealthHistoryEvidenceFromRows,
+} = require("./stream-history-evidence");
 const { loadWatches } = require("../repositories/watches-repository");
 const { readBaselines } = require("../repositories/baseline-repository");
 const { readProductBaselines } = require("../repositories/product-baseline-repository");
@@ -23,6 +26,7 @@ function buildHealthReport({
   now = new Date(),
   logText,
   priceHistoryRows,
+  historyEvidence,
   watches,
   baselines,
   productBaselines,
@@ -33,16 +37,30 @@ function buildHealthReport({
   const resolvedWatches = watches ?? loadWatches(root);
   const resolvedBaselines = baselines ?? readBaselines(root);
   const resolvedProductBaselines = productBaselines ?? readProductBaselines(root);
-  const resolvedHistory =
-    priceHistoryRows ?? loadPriceHistoryRows(root, yearMonth(now));
   const resolvedLogText =
     logText ?? readRecentLogTail(getLogPath(), 2000);
   const logEvents = parseLogContent(resolvedLogText);
   const latestScan = logEvents.filter((event) => event.type === "scan_ended").pop();
 
+  const resolvedEvidence =
+    historyEvidence ??
+    (priceHistoryRows != null
+      ? collectHealthHistoryEvidenceFromRows(priceHistoryRows, {
+          watches: resolvedWatches,
+          baselines: resolvedBaselines,
+          logEvents,
+        })
+      : collectHealthHistoryEvidenceSync({
+          root,
+          ym: yearMonth(now),
+          watches: resolvedWatches,
+          baselines: resolvedBaselines,
+          logEvents,
+        }));
+
   const watchLayer = buildWatchHealthLayer({
     watches: resolvedWatches,
-    priceHistoryRows: resolvedHistory,
+    historyEvidence: resolvedEvidence,
     baselines: resolvedBaselines,
     logEvents,
     scanDurationSec: latestScan?.durationSec ?? null,
@@ -53,7 +71,7 @@ function buildHealthReport({
     watches: resolvedWatches,
     baselines: resolvedBaselines,
     productBaselines: resolvedProductBaselines,
-    priceHistoryRows: resolvedHistory,
+    historyEvidence: resolvedEvidence,
     logEvents,
   });
 
@@ -73,7 +91,7 @@ function buildHealthReport({
 
   const overallStatus = worstStatus(operationalStatus, dataLayer.status);
 
-  return applyHealthPolicy({
+  const report = applyHealthPolicy({
     overallStatus,
     operationalStatus,
     generatedAt: now.toISOString(),
@@ -93,6 +111,9 @@ function buildHealthReport({
       safeToLeaveAlone: operationalStatus === HEALTH.GREEN,
     },
   });
+
+  report.historyEvidenceStats = resolvedEvidence.stats ?? null;
+  return report;
 }
 
 function formatPercent(rate) {
