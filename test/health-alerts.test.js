@@ -25,10 +25,17 @@ const { applyHealthPolicy } = require("../src/health/index");
 
 const DEFAULT_CONFIG = {
   enabled: true,
+  quietTelegram: true,
   dailyDigestHour: 20,
   warningConsecutive: 3,
   warningCooldownMs: 24 * 60 * 60 * 1000,
   criticalCooldownMs: 60 * 60 * 1000,
+  combinedHealthCooldownMs: 24 * 60 * 60 * 1000,
+};
+
+const LEGACY_CONFIG = {
+  ...DEFAULT_CONFIG,
+  quietTelegram: false,
 };
 
 function makeReport(overrides = {}) {
@@ -172,7 +179,7 @@ test("extractIssuesFromReport uses stable deterministic issue IDs", () => {
   assert.equal(issues.has("data:historical_lowest_seen_pollution"), true);
 });
 
-test("GREEN digest sends once per day after configured hour", async () => {
+test("quiet mode suppresses GREEN digest Telegram", async () => {
   await withTempRoot(async (root) => {
     const { messages, sendTelegram } = collectTelegram();
     const report = makeReport({ operationalStatus: HEALTH.GREEN });
@@ -185,6 +192,24 @@ test("GREEN digest sends once per day after configured hour", async () => {
       sendTelegram,
     });
 
+    assert.equal(first.sent.length, 0);
+    assert.equal(messages.length, 0);
+  });
+});
+
+test("legacy mode GREEN digest sends once per day after configured hour", async () => {
+  await withTempRoot(async (root) => {
+    const { messages, sendTelegram } = collectTelegram();
+    const report = makeReport({ operationalStatus: HEALTH.GREEN });
+
+    const first = await processHealthAlerts({
+      report,
+      root,
+      now: evening(),
+      config: LEGACY_CONFIG,
+      sendTelegram,
+    });
+
     assert.equal(first.sent.length, 1);
     assert.equal(first.sent[0].type, "green_digest");
     assert.match(messages[0], /🟢 DEAL SNIPER HEALTH/);
@@ -193,7 +218,7 @@ test("GREEN digest sends once per day after configured hour", async () => {
       report,
       root,
       now: evening("2026-06-24T21:00:00"),
-      config: DEFAULT_CONFIG,
+      config: LEGACY_CONFIG,
       sendTelegram,
     });
 
@@ -245,13 +270,14 @@ test("WARNING notifies only on third consecutive occurrence", async () => {
 
     assert.equal(third.sent.length, 1);
     assert.equal(third.sent[0].type, "warning");
-    assert.match(messages[0], /🟡 DEAL SNIPER HEALTH WARNING/);
-    assert.match(messages[0], /Consecutive detections/);
-    assert.match(messages[0], /3/);
+    assert.equal(third.sent[0].combined, true);
+    assert.match(messages[0], /🟡 DEAL SNIPER HEALTH/);
+    assert.match(messages[0], /Severity: WARNING/);
+    assert.match(messages[0], /validation rate 40%/);
   });
 });
 
-test("warning counter resets after recovery without duplicate warning spam", async () => {
+test("quiet mode recovery clears state without Telegram", async () => {
   await withTempRoot(async (root) => {
     const { messages, sendTelegram } = collectTelegram();
     const warningReport = makeReport({
@@ -277,7 +303,7 @@ test("warning counter resets after recovery without duplicate warning spam", asy
       });
     }
 
-    assert.equal(messages.filter((text) => text.includes("WARNING")).length, 1);
+    assert.equal(messages.length, 1);
 
     await processHealthAlerts({
       report: greenReport,
@@ -287,7 +313,8 @@ test("warning counter resets after recovery without duplicate warning spam", asy
       sendTelegram,
     });
 
-    assert.equal(messages.filter((text) => text.includes("RECOVERED")).length, 1);
+    assert.equal(messages.filter((text) => text.includes("RECOVERED")).length, 0);
+    assert.equal(Object.keys(readHealthAlertState(root).issues).length, 0);
 
     for (let scan = 1; scan <= 2; scan += 1) {
       const result = await processHealthAlerts({
@@ -327,11 +354,13 @@ test("CRITICAL notifies immediately", async () => {
 
     assert.equal(result.sent.length, 1);
     assert.equal(result.sent[0].type, "critical");
-    assert.match(messages[0], /🔴 DEAL SNIPER HEALTH CRITICAL/);
+    assert.equal(result.sent[0].combined, true);
+    assert.match(messages[0], /🔴 DEAL SNIPER HEALTH/);
+    assert.match(messages[0], /Severity: CRITICAL/);
   });
 });
 
-test("CRITICAL respects cooldown for the same issue ID", async () => {
+test("quiet combined cooldown suppresses repeated health Telegram within 24h", async () => {
   await withTempRoot(async (root) => {
     const { messages, sendTelegram } = collectTelegram();
     const report = makeReport({
@@ -354,18 +383,7 @@ test("CRITICAL respects cooldown for the same issue ID", async () => {
       sendTelegram,
     });
 
-    const duringCooldown = await processHealthAlerts({
-      report,
-      root,
-      now: evening("2026-06-24T20:30:00"),
-      config: DEFAULT_CONFIG,
-      sendTelegram,
-    });
-
-    assert.equal(duringCooldown.sent.length, 0);
-    assert.equal(messages.length, 1);
-
-    const afterCooldown = await processHealthAlerts({
+    const duringCombined = await processHealthAlerts({
       report,
       root,
       now: evening("2026-06-24T21:01:00"),
@@ -373,12 +391,63 @@ test("CRITICAL respects cooldown for the same issue ID", async () => {
       sendTelegram,
     });
 
-    assert.equal(afterCooldown.sent.length, 1);
+    assert.equal(duringCombined.sent.length, 0);
+    assert.equal(messages.length, 1);
+    assert.ok(readHealthAlertState(root).lastActionableHealthSentAt);
+
+    const afterCombined = await processHealthAlerts({
+      report,
+      root,
+      now: evening("2026-06-25T20:01:00"),
+      config: DEFAULT_CONFIG,
+      sendTelegram,
+    });
+
+    assert.equal(afterCombined.sent.length, 1);
     assert.equal(messages.length, 2);
   });
 });
 
-test("recovery notification sends exactly once and clears issue history", async () => {
+test("combined health cooldown survives process restart", async () => {
+  await withTempRoot(async (root) => {
+    const report = makeReport({
+      watchStatus: HEALTH.CRITICAL,
+      watchIssues: [
+        {
+          severity: HEALTH.CRITICAL,
+          code: "zero_scrape",
+          message: "scraped=0 for 2 consecutive scans",
+        },
+      ],
+      operationalStatus: HEALTH.CRITICAL,
+    });
+
+    await processHealthAlerts({
+      report,
+      root,
+      now: evening("2026-06-24T20:00:00"),
+      config: DEFAULT_CONFIG,
+      sendTelegram: collectTelegram().sendTelegram,
+    });
+
+    const persisted = readHealthAlertState(root).lastActionableHealthSentAt;
+    assert.equal(persisted, evening("2026-06-24T20:00:00").toISOString());
+
+    const { messages, sendTelegram } = collectTelegram();
+    const afterRestart = await processHealthAlerts({
+      report,
+      root,
+      now: evening("2026-06-24T22:00:00"),
+      config: DEFAULT_CONFIG,
+      sendTelegram,
+    });
+
+    assert.equal(afterRestart.sent.length, 0);
+    assert.equal(messages.length, 0);
+  });
+});
+
+test("legacy recovery notification sends exactly once and clears issue history", async () => {
   await withTempRoot(async (root) => {
     const { messages, sendTelegram } = collectTelegram();
     const warningReport = makeReport({
@@ -399,7 +468,7 @@ test("recovery notification sends exactly once and clears issue history", async 
         report: warningReport,
         root,
         now: evening(`2026-06-24T20:${10 + scan}:00`),
-        config: DEFAULT_CONFIG,
+        config: LEGACY_CONFIG,
         sendTelegram,
       });
     }
@@ -408,7 +477,7 @@ test("recovery notification sends exactly once and clears issue history", async 
       report: greenReport,
       root,
       now: evening("2026-06-24T20:14:00"),
-      config: DEFAULT_CONFIG,
+      config: LEGACY_CONFIG,
       sendTelegram,
     });
 
@@ -416,17 +485,14 @@ test("recovery notification sends exactly once and clears issue history", async 
       report: greenReport,
       root,
       now: evening("2026-06-24T20:15:00"),
-      config: DEFAULT_CONFIG,
+      config: LEGACY_CONFIG,
       sendTelegram,
     });
 
     assert.equal(messages.filter((text) => text.includes("RECOVERED")).length, 1);
 
     const state = readHealthAlertState(root);
-    assert.equal(
-      Object.keys(state.issues).length,
-      0
-    );
+    assert.equal(Object.keys(state.issues).length, 0);
   });
 });
 
@@ -529,7 +595,7 @@ test("corrupt health-alert-state.json is handled gracefully", async () => {
       report,
       root,
       now: evening(),
-      config: DEFAULT_CONFIG,
+      config: LEGACY_CONFIG,
       sendTelegram,
     });
 
@@ -572,6 +638,7 @@ test("formatHealthAlertsStatusLines includes counters and last send timestamps",
       lastGreenDigestAt: "2026-06-24T20:00:00.000Z",
       lastWarningSentAt: "2026-06-24T19:00:00.000Z",
       lastCriticalSentAt: null,
+      lastActionableHealthSentAt: "2026-06-24T19:30:00.000Z",
       issues: {
         "watch:newegg:rtx_5070_ti:validation_rate_drop": {
           issueId: "watch:newegg:rtx_5070_ti:validation_rate_drop",
@@ -585,13 +652,17 @@ test("formatHealthAlertsStatusLines includes counters and last send timestamps",
   );
 
   assert.match(lines.join("\n"), /Health Alerts/);
+  assert.match(lines.join("\n"), /Quiet Telegram: yes/);
   assert.match(lines.join("\n"), /Last GREEN digest: 2026-06-24T20:00:00.000Z/);
+  assert.match(lines.join("\n"), /Last combined health: 2026-06-24T19:30:00.000Z/);
   assert.match(lines.join("\n"), /2\/3/);
 });
 
 test("loadHealthAlertsConfig reads env defaults", () => {
   const config = loadHealthAlertsConfig({
     HEALTH_ALERTS_ENABLED: "true",
+    HEALTH_QUIET_TELEGRAM: "true",
+    HEALTH_COMBINED_COOLDOWN_HOURS: "24",
     HEALTH_DAILY_DIGEST_HOUR: "18",
     HEALTH_WARNING_CONSECUTIVE: "5",
     HEALTH_WARNING_COOLDOWN_HOURS: "12",
@@ -599,6 +670,8 @@ test("loadHealthAlertsConfig reads env defaults", () => {
   });
 
   assert.equal(config.enabled, true);
+  assert.equal(config.quietTelegram, true);
+  assert.equal(config.combinedHealthCooldownMs, 24 * 60 * 60 * 1000);
   assert.equal(config.dailyDigestHour, 18);
   assert.equal(config.warningConsecutive, 5);
   assert.equal(config.warningCooldownMs, 12 * 60 * 60 * 1000);
@@ -687,7 +760,7 @@ test("historical-only issues do not increment warning counters", async () => {
   });
 });
 
-test("daily digest may mention historical warnings", async () => {
+test("historical warnings alone do not Telegram in quiet mode", async () => {
   await withTempRoot(async (root) => {
     const { messages, sendTelegram } = collectTelegram();
     const report = makeReport({
@@ -711,6 +784,38 @@ test("daily digest may mention historical warnings", async () => {
       root,
       now: evening(),
       config: DEFAULT_CONFIG,
+      sendTelegram,
+    });
+
+    assert.equal(result.sent.length, 0);
+    assert.equal(messages.length, 0);
+  });
+});
+
+test("legacy daily digest may mention historical warnings", async () => {
+  await withTempRoot(async (root) => {
+    const { messages, sendTelegram } = collectTelegram();
+    const report = makeReport({
+      operationalStatus: HEALTH.GREEN,
+      overallStatus: HEALTH.WARNING,
+      dataStatus: HEALTH.WARNING,
+      historicalStatus: HEALTH.WARNING,
+      dataIssues: [
+        {
+          severity: HEALTH.WARNING,
+          code: "polluted_product_baselines",
+          scope: "historical",
+          message:
+            "14 product baseline(s) tied to historical JSONL rows failing current validation",
+        },
+      ],
+    });
+
+    const result = await processHealthAlerts({
+      report,
+      root,
+      now: evening(),
+      config: LEGACY_CONFIG,
       sendTelegram,
     });
 
@@ -793,12 +898,12 @@ test("live CRITICAL still fires immediately for non-historical issues", async ()
 
     assert.equal(result.sent.length, 1);
     assert.equal(result.sent[0].type, "critical");
-    assert.match(messages[0], /CRITICAL/);
-    assert.equal(messages.filter((text) => text.includes("WARNING")).length, 0);
+    assert.match(messages[0], /Severity: CRITICAL/);
+    assert.equal(messages.length, 1);
   });
 });
 
-test("multiple zero-scrape watches send one grouped store critical alert", async () => {
+test("multiple zero-scrape watches send one combined store critical alert", async () => {
   await withTempRoot(async (root) => {
     const { messages, sendTelegram } = collectTelegram();
     const zeroScrapeIssue = {
@@ -868,7 +973,45 @@ test("multiple zero-scrape watches send one grouped store critical alert", async
     assert.equal(result.sent.length, 1);
     assert.equal(result.sent[0].type, "critical");
     assert.equal(result.sent[0].issueId, "store:newegg:zero_scrape");
+    assert.equal(result.sent[0].combined, true);
     assert.equal(messages.length, 1);
-    assert.match(messages[0], /Affected watches/);
+    assert.match(messages[0], /store:newegg/);
+  });
+});
+
+test("quiet health cap never touches deal alert-state", async () => {
+  await withTempRoot(async (root) => {
+    const dealPath = path.join(root, "data", "alert-state.json");
+    fs.writeFileSync(
+      dealPath,
+      JSON.stringify({
+        "newegg:DDR4:key1": {
+          lastAlertedAt: "2026-06-24T10:00:00.000Z",
+          lastAlertedPrice: 99,
+        },
+      })
+    );
+    const before = fs.readFileSync(dealPath, "utf8");
+
+    const { sendTelegram } = collectTelegram();
+    await processHealthAlerts({
+      report: makeReport({
+        watchStatus: HEALTH.CRITICAL,
+        watchIssues: [
+          {
+            severity: HEALTH.CRITICAL,
+            code: "zero_scrape",
+            message: "scraped=0 for 2 consecutive scans",
+          },
+        ],
+        operationalStatus: HEALTH.CRITICAL,
+      }),
+      root,
+      now: evening(),
+      config: DEFAULT_CONFIG,
+      sendTelegram,
+    });
+
+    assert.equal(fs.readFileSync(dealPath, "utf8"), before);
   });
 });

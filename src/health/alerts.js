@@ -16,7 +16,6 @@ const {
   writeHealthAlertState,
   upsertIssueRecord,
   clearIssueRecord,
-  shouldSendGreenDigest,
   cooldownElapsed,
 } = require("./alert-state");
 const {
@@ -27,6 +26,7 @@ const {
   buildWarningMessage,
   buildCriticalMessage,
   buildRecoveryMessage,
+  buildCombinedHealthMessage,
 } = require("./message-builder");
 const { sendHealthTelegramMessage } = require("./health-telegram");
 const { writeLog } = require("../logger");
@@ -41,7 +41,15 @@ function describeDigestEligibility({
   lastGreenDigestAt,
   digestHour,
   operationalStatus,
+  quietTelegram,
 }) {
+  if (quietTelegram) {
+    return {
+      eligible: false,
+      reason: "quiet_telegram",
+    };
+  }
+
   if (operationalStatus !== HEALTH.GREEN) {
     return {
       eligible: false,
@@ -84,6 +92,7 @@ function logHealthAlertDiagnostics({
   const statePath = getHealthAlertStatePath(root);
 
   writeLog(`Health alerts enabled=${config.enabled}`);
+  writeLog(`Health alerts quietTelegram=${config.quietTelegram}`);
   writeLog(
     `Health alerts operationalStatus=${report.operationalStatus} overallStatus=${report.overallStatus}`
   );
@@ -95,7 +104,7 @@ function logHealthAlertDiagnostics({
   );
   writeLog(`Health alerts stateReadPath=${statePath}`);
   writeLog(
-    `Health alerts stateSnapshot lastGreenDigestAt=${state.lastGreenDigestAt ?? "(none)"} issueCount=${Object.keys(state.issues).length}`
+    `Health alerts stateSnapshot lastGreenDigestAt=${state.lastGreenDigestAt ?? "(none)"} lastActionableHealthSentAt=${state.lastActionableHealthSentAt ?? "(none)"} issueCount=${Object.keys(state.issues).length}`
   );
 }
 
@@ -112,6 +121,61 @@ async function attemptHealthTelegram(sendTelegram, message, context) {
   }
 }
 
+function markCandidateNotified(state, candidate, nowIso) {
+  candidate.record.lastNotifiedAt = nowIso;
+  upsertIssueRecord(state, candidate.issueId, candidate.record);
+
+  if (candidate.severity === HEALTH.CRITICAL) {
+    state.lastCriticalSentAt = nowIso;
+  } else {
+    state.lastWarningSentAt = nowIso;
+  }
+}
+
+async function flushQuietHealthCandidates({
+  candidates,
+  state,
+  now,
+  config,
+  sendTelegram,
+  sent,
+}) {
+  if (candidates.length === 0) {
+    return;
+  }
+
+  const combinedReady = cooldownElapsed(
+    state.lastActionableHealthSentAt,
+    config.combinedHealthCooldownMs,
+    now
+  );
+
+  if (!combinedReady) {
+    writeLog(
+      `Health alerts combinedSkipped reason=combined_cooldown lastActionableHealthSentAt=${state.lastActionableHealthSentAt}`
+    );
+    for (const candidate of candidates) {
+      upsertIssueRecord(state, candidate.issueId, candidate.record);
+    }
+    return;
+  }
+
+  const message = buildCombinedHealthMessage(candidates);
+  await attemptHealthTelegram(sendTelegram, message, "combined_actionable");
+  const nowIso = now.toISOString();
+  state.lastActionableHealthSentAt = nowIso;
+
+  for (const candidate of candidates) {
+    markCandidateNotified(state, candidate, nowIso);
+    sent.push({
+      type: candidate.severity === HEALTH.CRITICAL ? "critical" : "warning",
+      issueId: candidate.issueId,
+      message,
+      combined: true,
+    });
+  }
+}
+
 async function processHealthAlerts({
   report,
   root,
@@ -122,12 +186,6 @@ async function processHealthAlerts({
   writeState = (state) => writeHealthAlertState(root, state),
 }) {
   const statePath = getHealthAlertStatePath(root);
-  const digest = describeDigestEligibility({
-    now,
-    lastGreenDigestAt: null,
-    digestHour: config.dailyDigestHour,
-    operationalStatus: report.operationalStatus,
-  });
 
   writeLog("Health alerts entered");
   writeLog(`Health alerts enabled=${config.enabled}`);
@@ -143,12 +201,12 @@ async function processHealthAlerts({
   }
 
   const state = readState();
-  digest.lastGreenDigestAt = state.lastGreenDigestAt;
   const digestEligibility = describeDigestEligibility({
     now,
     lastGreenDigestAt: state.lastGreenDigestAt,
     digestHour: config.dailyDigestHour,
     operationalStatus: report.operationalStatus,
+    quietTelegram: config.quietTelegram,
   });
 
   logHealthAlertDiagnostics({
@@ -162,6 +220,7 @@ async function processHealthAlerts({
 
   const currentIssues = extractIssuesFromReport(report);
   const sent = [];
+  const quietCandidates = [];
 
   for (const [issueId, record] of Object.entries(state.issues)) {
     if (currentIssues.has(issueId) || !record.active) {
@@ -182,11 +241,13 @@ async function processHealthAlerts({
       watchName: record.watchName ?? null,
     };
 
-    if (shouldNotifyRecovery(record)) {
+    if (!config.quietTelegram && shouldNotifyRecovery(record)) {
       const message = buildRecoveryMessage(recoveredIssue, record, now);
       await attemptHealthTelegram(sendTelegram, message, `recovery:${issueId}`);
       sent.push({ type: "recovery", issueId, message });
       state.lastRecoverySentAt = now.toISOString();
+    } else if (config.quietTelegram) {
+      writeLog(`Health alerts recoverySuppressed quiet=true issueId=${issueId}`);
     }
 
     clearIssueRecord(state, issueId);
@@ -233,9 +294,23 @@ async function processHealthAlerts({
         !record.lastNotifiedAt ||
         cooldownElapsed(record.lastNotifiedAt, config.criticalCooldownMs, now);
 
+      if (shouldSend && config.quietTelegram) {
+        quietCandidates.push({
+          issueId,
+          issue,
+          record,
+          severity: HEALTH.CRITICAL,
+        });
+        continue;
+      }
+
       if (shouldSend) {
         const message = buildCriticalMessage(issue, report);
-        await attemptHealthTelegram(sendTelegram, message, `critical:${issueId}`);
+        await attemptHealthTelegram(
+          sendTelegram,
+          message,
+          `critical:${issueId}`
+        );
         record.lastNotifiedAt = now.toISOString();
         state.lastCriticalSentAt = now.toISOString();
         sent.push({ type: "critical", issueId, message });
@@ -271,6 +346,16 @@ async function processHealthAlerts({
         reachedThreshold &&
         cooldownElapsed(record.lastNotifiedAt, config.warningCooldownMs, now);
 
+      if (shouldSend && config.quietTelegram) {
+        quietCandidates.push({
+          issueId,
+          issue,
+          record,
+          severity: HEALTH.WARNING,
+        });
+        continue;
+      }
+
       if (shouldSend) {
         const message = buildWarningMessage(issue, record);
         await attemptHealthTelegram(sendTelegram, message, `warning:${issueId}`);
@@ -281,6 +366,17 @@ async function processHealthAlerts({
 
       upsertIssueRecord(state, issueId, record);
     }
+  }
+
+  if (config.quietTelegram) {
+    await flushQuietHealthCandidates({
+      candidates: quietCandidates,
+      state,
+      now,
+      config,
+      sendTelegram,
+      sent,
+    });
   }
 
   if (digestEligibility.eligible) {

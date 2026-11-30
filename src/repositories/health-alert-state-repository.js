@@ -35,18 +35,18 @@ function createEmptyHealthAlertState() {
     lastWarningSentAt: null,
     lastCriticalSentAt: null,
     lastRecoverySentAt: null,
+    lastActionableHealthSentAt: null,
   };
 }
 
 function normalizeHealthAlertState(state) {
-  const empty = createEmptyHealthAlertState();
-
   return {
     issues: state?.issues && typeof state.issues === "object" ? state.issues : {},
     lastGreenDigestAt: state?.lastGreenDigestAt ?? null,
     lastWarningSentAt: state?.lastWarningSentAt ?? null,
     lastCriticalSentAt: state?.lastCriticalSentAt ?? null,
     lastRecoverySentAt: state?.lastRecoverySentAt ?? null,
+    lastActionableHealthSentAt: state?.lastActionableHealthSentAt ?? null,
   };
 }
 

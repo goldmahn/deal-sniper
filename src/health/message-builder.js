@@ -221,6 +221,48 @@ function buildRecoveryMessage(issue, record, now) {
   ].join("\n");
 }
 
+function affectedLabel(issue) {
+  if (issue.watchName) {
+    return `watch:${issue.watchName}`;
+  }
+
+  if (issue.store) {
+    return `store:${issue.store}`;
+  }
+
+  return issue.layer ?? "system";
+}
+
+function buildCombinedHealthMessage(candidates) {
+  const hasCritical = candidates.some(
+    (entry) => entry.severity === HEALTH.CRITICAL
+  );
+  const header = hasCritical
+    ? "🔴 DEAL SNIPER HEALTH"
+    : "🟡 DEAL SNIPER HEALTH";
+
+  const lines = [
+    header,
+    "",
+    `Severity: ${hasCritical ? "CRITICAL" : "WARNING"}`,
+    "",
+    "Actionable issues",
+    "",
+  ];
+
+  for (const entry of candidates) {
+    const issue = entry.issue;
+    lines.push(
+      `- [${entry.severity}] ${affectedLabel(issue)} — ${issueLabel(issue)}: ${
+        issue.message ?? issue.code
+      }`
+    );
+  }
+
+  lines.push("", "Run:", "", "npm run status");
+  return lines.join("\n");
+}
+
 module.exports = {
   ISSUE_LABELS,
   issueLabel,
@@ -228,4 +270,5 @@ module.exports = {
   buildWarningMessage,
   buildCriticalMessage,
   buildRecoveryMessage,
+  buildCombinedHealthMessage,
 };
