@@ -72,7 +72,7 @@ Operational events append to the current month’s `logs/dealsniper-YYYY-MM.log`
 
 ### Quiet Telegram (default)
 
-Deal alerts use the existing qualification + dedupe rules and are never delayed by health caps. Health Telegram is quiet by default (`HEALTH_QUIET_TELEGRAM=true`): at most one combined yellow/red message per rolling `HEALTH_COMBINED_COOLDOWN_HOURS` (default 24), persisted in `data/health-alert-state.json`. Green digests, recovery/all-clear, and routine scan summaries stay in local logs / `npm run status` only. Set `HEALTH_QUIET_TELEGRAM=false` for the legacy per-issue + daily digest behavior. Health runs inside `npm run watch`, so a fully stopped watcher cannot page itself.
+Deal alerts use the existing qualification + dedupe rules and are never delayed by health caps. Health Telegram is quiet by default (`HEALTH_QUIET_TELEGRAM=true`): at most one combined yellow/red message per rolling `HEALTH_COMBINED_COOLDOWN_HOURS` (minimum/default 24; invalid or lower values fall back to 24). The combined cooldown is persisted to `data/health-alert-state.json` **before** Telegram dispatch so a crash or uncertain delivery still keeps the cap in force. Green digests, recovery/all-clear, and routine scan summaries stay in local logs / `npm run status` only. Set `HEALTH_QUIET_TELEGRAM=false` for the legacy per-issue + daily digest behavior. Health runs inside `npm run watch`, so a fully stopped watcher cannot page itself.
 
 Older unrotated files (`data/price-history.jsonl`, `logs/dealsniper.log`) are left in place if they exist; new writes use the monthly filenames only.
 

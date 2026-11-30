@@ -20,8 +20,19 @@ const {
   getHealthAlertStatePath,
 } = require("../src/repositories/health-alert-state-repository");
 const { getAlertStatePath } = require("../src/repositories/alert-state-repository");
-const { processHealthAlerts } = require("../src/health/alerts");
+const {
+  processHealthAlerts,
+  classifyHealthTelegramDelivery,
+} = require("../src/health/alerts");
+const {
+  parseCombinedHealthCooldownHours,
+  MIN_COMBINED_COOLDOWN_HOURS,
+} = require("../src/health/alerts-config");
 const { applyHealthPolicy } = require("../src/health/index");
+const {
+  readAlertState,
+  writeAlertState,
+} = require("../src/repositories/alert-state-repository");
 
 const DEFAULT_CONFIG = {
   enabled: true,
@@ -671,11 +682,36 @@ test("loadHealthAlertsConfig reads env defaults", () => {
 
   assert.equal(config.enabled, true);
   assert.equal(config.quietTelegram, true);
+  assert.equal(config.combinedHealthCooldownHours, 24);
   assert.equal(config.combinedHealthCooldownMs, 24 * 60 * 60 * 1000);
   assert.equal(config.dailyDigestHour, 18);
   assert.equal(config.warningConsecutive, 5);
   assert.equal(config.warningCooldownMs, 12 * 60 * 60 * 1000);
   assert.equal(config.criticalCooldownMs, 30 * 60 * 1000);
+});
+
+test("quiet combined cooldown rejects invalid and below-minimum hours", () => {
+  assert.equal(MIN_COMBINED_COOLDOWN_HOURS, 24);
+  assert.equal(parseCombinedHealthCooldownHours(undefined), 24);
+  assert.equal(parseCombinedHealthCooldownHours(""), 24);
+  assert.equal(parseCombinedHealthCooldownHours("nope"), 24);
+  assert.equal(parseCombinedHealthCooldownHours("-1"), 24);
+  assert.equal(parseCombinedHealthCooldownHours("0"), 24);
+  assert.equal(parseCombinedHealthCooldownHours("1"), 24);
+  assert.equal(parseCombinedHealthCooldownHours("23.9"), 24);
+  assert.equal(parseCombinedHealthCooldownHours("24"), 24);
+  assert.equal(parseCombinedHealthCooldownHours("48"), 48);
+
+  assert.equal(
+    loadHealthAlertsConfig({ HEALTH_COMBINED_COOLDOWN_HOURS: "6" })
+      .combinedHealthCooldownMs,
+    24 * 60 * 60 * 1000
+  );
+  assert.equal(
+    loadHealthAlertsConfig({ HEALTH_COMBINED_COOLDOWN_HOURS: "abc" })
+      .combinedHealthCooldownMs,
+    24 * 60 * 60 * 1000
+  );
 });
 
 test("historical-only polluted product baselines do not send WARNING", async () => {
@@ -1015,3 +1051,224 @@ test("quiet health cap never touches deal alert-state", async () => {
     assert.equal(fs.readFileSync(dealPath, "utf8"), before);
   });
 });
+
+function criticalReport() {
+  return makeReport({
+    watchStatus: HEALTH.CRITICAL,
+    watchIssues: [
+      {
+        severity: HEALTH.CRITICAL,
+        code: "zero_scrape",
+        message: "scraped=0 for 2 consecutive scans",
+      },
+    ],
+    operationalStatus: HEALTH.CRITICAL,
+  });
+}
+
+test("quiet mode persists combined cooldown before Telegram dispatch", async () => {
+  await withTempRoot(async (root) => {
+    const events = [];
+    const now = evening("2026-06-24T20:00:00");
+    const expectedIso = now.toISOString();
+    const writeState = (state) => {
+      events.push(`write:${state.lastActionableHealthSentAt ?? "null"}`);
+      writeHealthAlertState(root, state);
+    };
+    const sendTelegram = async () => {
+      events.push(
+        `send:${readHealthAlertState(root).lastActionableHealthSentAt ?? "null"}`
+      );
+    };
+
+    await processHealthAlerts({
+      report: criticalReport(),
+      root,
+      now,
+      config: DEFAULT_CONFIG,
+      sendTelegram,
+      writeState,
+    });
+
+    assert.equal(events[0], `write:${expectedIso}`);
+    assert.equal(events[1], `send:${expectedIso}`);
+  });
+});
+
+test("quiet mode skips send when cooldown persist fails", async () => {
+  await withTempRoot(async (root) => {
+    const messages = [];
+    let persistAttempts = 0;
+    const writeState = (state) => {
+      if (state.lastActionableHealthSentAt && persistAttempts === 0) {
+        persistAttempts += 1;
+        throw new Error("ENOSPC simulated");
+      }
+      writeHealthAlertState(root, state);
+    };
+
+    const result = await processHealthAlerts({
+      report: criticalReport(),
+      root,
+      now: evening("2026-06-24T20:00:00"),
+      config: DEFAULT_CONFIG,
+      sendTelegram: async (message) => {
+        messages.push(message);
+      },
+      writeState,
+    });
+
+    assert.equal(messages.length, 0);
+    assert.equal(result.sent.length, 0);
+    assert.equal(readHealthAlertState(root).lastActionableHealthSentAt, null);
+  });
+});
+
+test("interruption after dispatch keeps combined cooldown in force", async () => {
+  await withTempRoot(async (root) => {
+    const messages = [];
+    const sendTelegram = async (message) => {
+      messages.push(message);
+      const error = new Error("socket hang up after accept");
+      error.code = "ETIMEDOUT";
+      throw error;
+    };
+
+    const first = await processHealthAlerts({
+      report: criticalReport(),
+      root,
+      now: evening("2026-06-24T20:00:00"),
+      config: DEFAULT_CONFIG,
+      sendTelegram,
+    });
+
+    assert.equal(messages.length, 1);
+    assert.equal(first.sent[0].delivery, "uncertain");
+    assert.equal(
+      readHealthAlertState(root).lastActionableHealthSentAt,
+      evening("2026-06-24T20:00:00").toISOString()
+    );
+
+    const second = await processHealthAlerts({
+      report: criticalReport(),
+      root,
+      now: evening("2026-06-24T22:00:00"),
+      config: DEFAULT_CONFIG,
+      sendTelegram: async (message) => {
+        messages.push(message);
+      },
+    });
+
+    assert.equal(second.sent.length, 0);
+    assert.equal(messages.length, 1);
+  });
+});
+
+test("quiet combined cooldown allows send at exact 24h boundary", async () => {
+  await withTempRoot(async (root) => {
+    const messages = [];
+    const sendTelegram = async (message) => {
+      messages.push(message);
+    };
+    const start = evening("2026-06-24T20:00:00");
+
+    await processHealthAlerts({
+      report: criticalReport(),
+      root,
+      now: start,
+      config: DEFAULT_CONFIG,
+      sendTelegram,
+    });
+
+    const justUnder = await processHealthAlerts({
+      report: criticalReport(),
+      root,
+      now: new Date(start.getTime() + 24 * 60 * 60 * 1000 - 1),
+      config: DEFAULT_CONFIG,
+      sendTelegram,
+    });
+    assert.equal(justUnder.sent.length, 0);
+    assert.equal(messages.length, 1);
+
+    const atBoundary = await processHealthAlerts({
+      report: criticalReport(),
+      root,
+      now: new Date(start.getTime() + 24 * 60 * 60 * 1000),
+      config: DEFAULT_CONFIG,
+      sendTelegram,
+    });
+    assert.equal(atBoundary.sent.length, 1);
+    assert.equal(messages.length, 2);
+  });
+});
+
+test("qualifying deal can still send while health combined cooldown is active", async () => {
+  await withTempRoot(async (root) => {
+    const healthMessages = [];
+    await processHealthAlerts({
+      report: criticalReport(),
+      root,
+      now: evening("2026-06-24T20:00:00"),
+      config: DEFAULT_CONFIG,
+      sendTelegram: async (message) => {
+        healthMessages.push(message);
+      },
+    });
+
+    assert.equal(healthMessages.length, 1);
+    assert.ok(readHealthAlertState(root).lastActionableHealthSentAt);
+
+    const blockedHealth = await processHealthAlerts({
+      report: criticalReport(),
+      root,
+      now: evening("2026-06-24T21:00:00"),
+      config: DEFAULT_CONFIG,
+      sendTelegram: async (message) => {
+        healthMessages.push(message);
+      },
+    });
+    assert.equal(blockedHealth.sent.length, 0);
+    assert.equal(healthMessages.length, 1);
+
+    const dealKey = "newegg:DDR4 64GB Desktop RAM Newegg Category:sku-1";
+    const dealState = readAlertState(root);
+    assert.equal(dealState[dealKey], undefined);
+
+    const dealMessages = [];
+    const sendDealTelegram = async (message) => {
+      dealMessages.push(message);
+    };
+    await sendDealTelegram("DEAL: qualifying DDR4 kit $89");
+    writeAlertState(root, {
+      ...readAlertState(root),
+      [dealKey]: {
+        lastAlertedAt: evening("2026-06-24T21:00:00").toISOString(),
+        lastAlertedPrice: 89,
+      },
+    });
+
+    assert.equal(dealMessages.length, 1);
+    assert.equal(healthMessages.length, 1);
+    assert.notEqual(getHealthAlertStatePath(root), getAlertStatePath(root));
+  });
+});
+
+test("classifyHealthTelegramDelivery distinguishes failed vs uncertain", () => {
+  assert.equal(classifyHealthTelegramDelivery(null), "confirmed");
+
+  const missing = new Error("missing");
+  missing.code = "HEALTH_TELEGRAM_CONFIG_MISSING";
+  assert.equal(classifyHealthTelegramDelivery(missing), "failed");
+
+  const http = new Error("bad request");
+  http.response = { status: 400 };
+  assert.equal(classifyHealthTelegramDelivery(http), "failed");
+
+  const timeout = new Error("timeout of 10000ms exceeded");
+  timeout.code = "ETIMEDOUT";
+  assert.equal(classifyHealthTelegramDelivery(timeout), "uncertain");
+
+  const hangup = new Error("socket hang up");
+  assert.equal(classifyHealthTelegramDelivery(hangup), "uncertain");
+});
+

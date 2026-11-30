@@ -108,14 +108,49 @@ function logHealthAlertDiagnostics({
   );
 }
 
+function classifyHealthTelegramDelivery(error) {
+  if (!error) {
+    return "confirmed";
+  }
+
+  if (error.deliveryCertainty === "failed" || error.deliveryCertainty === "uncertain") {
+    return error.deliveryCertainty;
+  }
+
+  if (
+    error.code === "HEALTH_TELEGRAM_CONFIG_MISSING" ||
+    error.response != null ||
+    error.code === "ERR_BAD_REQUEST" ||
+    error.code === "ERR_BAD_RESPONSE"
+  ) {
+    return "failed";
+  }
+
+  if (
+    error.code === "ETIMEDOUT" ||
+    error.code === "ESOCKETTIMEDOUT" ||
+    error.code === "ECONNABORTED" ||
+    error.code === "ERR_CANCELED" ||
+    /timeout/i.test(String(error.message ?? ""))
+  ) {
+    return "uncertain";
+  }
+
+  // Network drop after request may still have been accepted by Telegram.
+  return "uncertain";
+}
+
 async function attemptHealthTelegram(sendTelegram, message, context) {
   writeLog(`Health alert telegram attempted context=${context}`);
   try {
     await sendTelegram(message);
-    writeLog(`Health alert telegram succeeded context=${context}`);
-  } catch (error) {
     writeLog(
-      `Health alert telegram failed context=${context} error=${error.message}`
+      `Health alert telegram delivery=confirmed context=${context}`
+    );
+  } catch (error) {
+    const delivery = classifyHealthTelegramDelivery(error);
+    writeLog(
+      `Health alert telegram delivery=${delivery} context=${context} error=${error.message}`
     );
     throw error;
   }
@@ -138,6 +173,7 @@ async function flushQuietHealthCandidates({
   now,
   config,
   sendTelegram,
+  writeState,
   sent,
 }) {
   if (candidates.length === 0) {
@@ -161,18 +197,69 @@ async function flushQuietHealthCandidates({
   }
 
   const message = buildCombinedHealthMessage(candidates);
-  await attemptHealthTelegram(sendTelegram, message, "combined_actionable");
   const nowIso = now.toISOString();
-  state.lastActionableHealthSentAt = nowIso;
+  const previousActionableAt = state.lastActionableHealthSentAt;
+  const previousCriticalSentAt = state.lastCriticalSentAt;
+  const previousWarningSentAt = state.lastWarningSentAt;
+  const previousCandidateNotifiedAt = candidates.map(
+    (candidate) => candidate.record.lastNotifiedAt ?? null
+  );
 
+  state.lastActionableHealthSentAt = nowIso;
   for (const candidate of candidates) {
     markCandidateNotified(state, candidate, nowIso);
-    sent.push({
-      type: candidate.severity === HEALTH.CRITICAL ? "critical" : "warning",
-      issueId: candidate.issueId,
-      message,
-      combined: true,
+  }
+
+  try {
+    writeState(state);
+    writeLog(
+      `Health alerts combinedCooldownPersisted at=${nowIso}`
+    );
+  } catch (error) {
+    writeLog(
+      `Health alerts combinedSkipped reason=cooldown_persist_failed error=${error.message}`
+    );
+    state.lastActionableHealthSentAt = previousActionableAt;
+    state.lastCriticalSentAt = previousCriticalSentAt;
+    state.lastWarningSentAt = previousWarningSentAt;
+    candidates.forEach((candidate, index) => {
+      candidate.record.lastNotifiedAt = previousCandidateNotifiedAt[index];
+      upsertIssueRecord(state, candidate.issueId, candidate.record);
     });
+    return;
+  }
+
+  try {
+    await sendTelegram(message);
+    writeLog(
+      `Health alert telegram delivery=confirmed context=combined_actionable`
+    );
+    for (const candidate of candidates) {
+      sent.push({
+        type: candidate.severity === HEALTH.CRITICAL ? "critical" : "warning",
+        issueId: candidate.issueId,
+        message,
+        combined: true,
+        delivery: "confirmed",
+      });
+    }
+  } catch (error) {
+    const delivery = classifyHealthTelegramDelivery(error);
+    writeLog(
+      `Health alert telegram delivery=${delivery} context=combined_actionable error=${error.message}`
+    );
+    writeLog(
+      `Health alerts combinedCooldownRemains in_force=true lastActionableHealthSentAt=${nowIso} delivery=${delivery}`
+    );
+    for (const candidate of candidates) {
+      sent.push({
+        type: candidate.severity === HEALTH.CRITICAL ? "critical" : "warning",
+        issueId: candidate.issueId,
+        message,
+        combined: true,
+        delivery,
+      });
+    }
   }
 }
 
@@ -375,6 +462,7 @@ async function processHealthAlerts({
       now,
       config,
       sendTelegram,
+      writeState,
       sent,
     });
   }
@@ -408,4 +496,5 @@ module.exports = {
   shouldNotifyRecovery,
   sendHealthTelegramMessage,
   describeDigestEligibility,
+  classifyHealthTelegramDelivery,
 };
