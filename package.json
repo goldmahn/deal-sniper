@@ -21,6 +21,7 @@
     "smoke:adorama:headed": "node scripts/adorama-smoke-test.js --headed",
     "report:nvme": "node scripts/report-nvme.js",
     "report:historical-evidence": "node scripts/historical-evidence-report.js",
+    "report:baseline-reconstruction": "node scripts/baseline-reconstruction-report.js",
     "confidence:audit:stats": "node scripts/confidence-audit-stats.js",
     "hygiene:report": "node scripts/hygiene-report.js",
     "report:baselines": "node scripts/baseline-report.js",

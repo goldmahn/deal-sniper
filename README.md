@@ -42,6 +42,7 @@ Only the literal value `false` opens a window; any other value keeps headless mo
 - **`npm run watch`** — Run scans repeatedly on a timer (default every 15 minutes, set `POLL_INTERVAL_MINUTES` in `.env`). Skips a tick if the previous scan is still running. Logs scan start/end and the next scheduled tick.
 - **`npm run status`** — Quick health check: watch process running, last log lines, data file sizes, baseline summary. Process detection works on both Linux/macOS and Windows.
 - **`npm run report:historical-evidence`** — Read-only Historical Evidence Review v1 over price history / baselines / confidence-audit (see `docs/historical-evidence-review-v1.md`). Defaults to the latest monthly history file; does not mutate runtime data.
+- **`npm run report:baseline-reconstruction`** — Read-only Dry-Run Baseline Reconstruction v1: current-policy replay of history into in-memory baselines, compare to stored state, and re-rank retrospective candidates (see `docs/baseline-reconstruction-v1.md`). Does not mutate runtime data.
 - **`npm test`** — Run the unit test suite (Node's built-in test runner; no extra dependencies).
 - **`npm run test:telegram`** — Send a single test message (`Deal Sniper online.`) via `scripts/verify-telegram.js` to verify `.env` and Telegram connectivity.
 
