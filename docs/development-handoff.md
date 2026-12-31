@@ -22,3 +22,7 @@ A local September replay compared ed5ad3e and the combined tree with the same 18
 ## Next decisions
 
 Keep runtime dc7e60a and its separate watch configuration intact. The last observed scan returned zero listings on nine watches. Development has nine Newegg watches plus a CDW watch routed through the ordinary pipeline. Decide CDW eligibility before deployment. Connection remains experimental. Review Newegg diagnostics and authorized acquisition options before any restart. Offline tests establish neither current access nor purchasability. Keep search-assisted discovery in research. Never feed unverified offers into alerts or baselines.
+
+## Acquisition review · 2026-12-30
+
+Read [the source review and offline coverage audit](acquisition-review.md) before live work. No current storefront adapter is cleared for scheduled collection. The development configuration still contains CDW and Newegg. Keep both offline. Next decision is permission for the proposed Best Buy trial.
