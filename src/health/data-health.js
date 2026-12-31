@@ -1,9 +1,10 @@
 const { validateListingTitle } = require("../validation");
 const { HEALTH, statusFromIssues } = require("./levels");
 const { groupRowsByBatch, getScanWindowsFromEvents } = require("./history-metrics");
-
-const REJECTION_SPIKE_THRESHOLD = 0.2;
-const PRODUCT_KEY_MISSING_WARNING_RATE = 0.2;
+const {
+  REJECTION_SPIKE_THRESHOLD,
+  PRODUCT_KEY_MISSING_WARNING_RATE,
+} = require("./stream-history-evidence");
 
 function normalizeProductBaselineKey(key) {
   const match = String(key).match(/item:([^:]+)$/);
@@ -186,13 +187,135 @@ function detectProductKeyIssues(rows, watchName) {
   return null;
 }
 
+function buildDataHealthLayerFromEvidence({
+  watches,
+  productBaselines,
+  historyEvidence,
+}) {
+  const issues = [];
+  const lowestSeenAssessments = historyEvidence.lowestSeenAssessments ?? [];
+  const liveLowestSeen = lowestSeenAssessments.filter((entry) => entry.livePollution);
+  const historicalLowestSeen = lowestSeenAssessments.filter(
+    (entry) => entry.historicalPollution
+  );
+
+  if (liveLowestSeen.length > 0) {
+    issues.push({
+      severity: HEALTH.WARNING,
+      code: "baseline_lowest_seen_pollution",
+      scope: "live",
+      message: `${liveLowestSeen.length} watch baseline(s) have lowestSeen listings failing validation in latest scan`,
+      details: liveLowestSeen,
+    });
+  }
+
+  if (historicalLowestSeen.length > 0) {
+    issues.push({
+      severity: HEALTH.WARNING,
+      code: "baseline_lowest_seen_pollution",
+      scope: "historical",
+      message: `${historicalLowestSeen.length} watch baseline(s) still show historical lowestSeen pollution in JSONL`,
+      details: historicalLowestSeen,
+    });
+  }
+
+  const pollutedProductBaselines = findPollutedProductBaselines({
+    watches,
+    productBaselines,
+    rowsByProductKey: historyEvidence.productKeySamples,
+    latestBatchProductKeys: historyEvidence.latestBatchProductKeys,
+  });
+
+  const liveProductBaselines = pollutedProductBaselines.filter(
+    (entry) => entry.scope === "live"
+  );
+  const historicalProductBaselines = pollutedProductBaselines.filter(
+    (entry) => entry.scope === "historical"
+  );
+
+  if (liveProductBaselines.length > 0) {
+    issues.push({
+      severity: HEALTH.WARNING,
+      code: "polluted_product_baselines",
+      scope: "live",
+      message: `${liveProductBaselines.length} product baseline(s) in latest scan fail current validation`,
+      details: liveProductBaselines.slice(0, 5),
+    });
+  }
+
+  if (historicalProductBaselines.length > 0) {
+    issues.push({
+      severity: HEALTH.WARNING,
+      code: "polluted_product_baselines",
+      scope: "historical",
+      message: `${historicalProductBaselines.length} product baseline(s) tied to historical JSONL rows failing current validation`,
+      details: historicalProductBaselines.slice(0, 5),
+    });
+  }
+
+  const rejectionSpikes = historyEvidence.rejectionSpikes ?? [];
+  if (rejectionSpikes.length > 0) {
+    issues.push({
+      severity: HEALTH.WARNING,
+      code: "rejection_spike",
+      scope: "live",
+      message: `${rejectionSpikes.length} watch(es) show a live rejection-rate spike`,
+      details: rejectionSpikes,
+    });
+  }
+
+  const productKeyIssues = historyEvidence.productKeyIssues ?? [];
+  if (productKeyIssues.length > 0) {
+    issues.push({
+      severity: HEALTH.WARNING,
+      code: "product_key_quality",
+      scope: "live",
+      message: `${productKeyIssues.length} watch(es) have missing/low-confidence productKeys in latest batch`,
+      details: productKeyIssues,
+    });
+  }
+
+  const liveIssues = issues.filter((issue) => issue.scope === "live");
+  const historicalIssues = issues.filter((issue) => issue.scope === "historical");
+
+  return {
+    status: statusFromIssues(issues),
+    liveStatus: statusFromIssues(liveIssues),
+    historicalStatus: statusFromIssues(historicalIssues),
+    issues,
+    metrics: {
+      liveIssueCount: liveIssues.length,
+      historicalIssueCount: historicalIssues.length,
+      lowestSeenPollutionCount: lowestSeenAssessments.length,
+      liveLowestSeenPollutionCount: liveLowestSeen.length,
+      historicalLowestSeenPollutionCount: historicalLowestSeen.length,
+      pollutedProductBaselineCount: pollutedProductBaselines.length,
+      livePollutedProductBaselineCount: liveProductBaselines.length,
+      historicalPollutedProductBaselineCount: historicalProductBaselines.length,
+      rejectionSpikeCount: rejectionSpikes.length,
+      productKeyIssueCount: productKeyIssues.length,
+      lowestSeenAssessments,
+      pollutedProductBaselines: pollutedProductBaselines.slice(0, 5),
+    },
+  };
+}
+
 function buildDataHealthLayer({
   watches,
   baselines,
   productBaselines,
   priceHistoryRows,
+  historyEvidence = null,
   logEvents = [],
 }) {
+  if (historyEvidence) {
+    return buildDataHealthLayerFromEvidence({
+      watches,
+      productBaselines,
+      historyEvidence,
+    });
+  }
+
   const issues = [];
   const scanWindows = getScanWindowsFromEvents(logEvents);
   const batches = groupRowsByBatch(priceHistoryRows, scanWindows);
@@ -345,6 +468,7 @@ module.exports = {
   detectRejectionSpikeForWatch,
   detectProductKeyIssues,
   buildDataHealthLayer,
+  buildDataHealthLayerFromEvidence,
   // Back-compat alias used in older tests
   findLowestSeenPollution: assessLowestSeenPollution,
 };

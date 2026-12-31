@@ -96,10 +96,14 @@ function formatHealthAlertsStatusLines(state, config) {
   const lines = ["--- Health Alerts ---"];
 
   lines.push(`Enabled: ${config.enabled ? "yes" : "no"}`);
+  lines.push(`Quiet Telegram: ${config.quietTelegram ? "yes" : "no"}`);
   lines.push(`Last GREEN digest: ${state.lastGreenDigestAt ?? "(none)"}`);
   lines.push(`Last WARNING: ${state.lastWarningSentAt ?? "(none)"}`);
   lines.push(`Last CRITICAL: ${state.lastCriticalSentAt ?? "(none)"}`);
   lines.push(`Last recovery: ${state.lastRecoverySentAt ?? "(none)"}`);
+  lines.push(
+    `Last combined health: ${state.lastActionableHealthSentAt ?? "(none)"}`
+  );
 
   if (summary.warningCounters.length === 0) {
     lines.push("Outstanding warning counters: (none)");
