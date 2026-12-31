@@ -1,5 +1,7 @@
 # Deal Sniper
 
+**Shelved 2026-12-30.** Keep the scanner and all development paused until explicitly reopened. See the [closeout notes](docs/development-handoff.md). Instructions below are retained for reference.
+
 Node.js price watcher that scrapes configured store searches, logs results, and sends Telegram alerts when prices hit your targets or drop sharply versus a rolling baseline.
 
 ## Setup

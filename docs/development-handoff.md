@@ -1,5 +1,15 @@
 # Development handoff · 2026-12-30
 
+## Shelved · 2026-12-30
+
+This decision supersedes the next steps below. No work, scheduled checks, outreach, enrollment or deployment is pending. Keep the watcher disabled unless the owner explicitly reopens the project.
+
+PCTechSniper already covers much of the comparison work. If it adds suitable personal alerts, it may meet most of the original need. Reliable, authorized access to short-lived pricing anomalies remains unresolved. The affiliate review found no guaranteed 15-minute freshness. Newegg advertises multiple daily catalog updates via Rakuten. Best Buy's [publisher terms](https://www.bestbuy.com/site/best-buy-affiliate-program/affiliate-terms-and-conditions/pcmcat748302046001.c?id=pcmcat748302046001) include reporting obligations for errors. No affiliate program was joined.
+
+The last code checkpoint is 17e5a4f on development/continuity-20261230. All 392 offline tests passed. Master is older. The separate runtime remains on dc7e60a with its own local watch configuration. Credentials, profiles, operational history and runtime overrides are outside the GitHub source backup.
+
+If reopened, first compare existing notification services against the need for rare, verified alerts. Review [acquisition findings](acquisition-review.md) and current permissions before any live work. Retain the 15-minute starting interval unless evidence justifies a change.
+
 Resume on development/continuity-20261230. The combined development tree joins the preserved checkpoint ed5ad3e (including baseline reconstruction 06942da), master e5ac43a (quiet notifications and Newegg diagnostics) and streaming history 4f2dfc4. Historical branches remain available. No deployment or default branch update.
 
 ## Offline regression
