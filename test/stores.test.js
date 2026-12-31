@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 
 const { mapNeweggItems } = require("../src/stores/newegg");
 const { mapCraigslistItems } = require("../src/stores/craigslist");
+const { mapCdwItems } = require("../src/stores/cdw");
 
 const FIXED_NOW = () => "2026-05-29T00:00:00.000Z";
 
@@ -66,4 +67,33 @@ test("mapCraigslistItems drops rows without a title or url", () => {
     FIXED_NOW
   );
   assert.equal(rows.length, 0);
+});
+
+test("mapCdwItems builds observation rows with CDW product ids", () => {
+  const rows = mapCdwItems(
+    [
+      {
+        productId: "9070743",
+        title: "Gigabyte RTX 5070 Ti",
+        url: "https://www.cdw.com/product/gigabyte-geforce-rtx-5070-ti/9070743",
+        price: 1345.99,
+      },
+      {
+        productId: "8284080",
+        title: "ASUS RTX 5070 Ti",
+        url: "https://www.cdw.com/product/asus-prime-geforce-rtx-5070-ti/8284080",
+        price: 1404.99,
+      },
+      { productId: "999", title: "Missing price", url: "https://www.cdw.com/product/x/999", price: null },
+    ],
+    { name: "RTX 5070 Ti CDW", targetPrice: 1200 },
+    FIXED_NOW
+  );
+
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].store, "cdw");
+  assert.equal(rows[0].price, 1345.99);
+  assert.equal(rows[0].productId, "9070743");
+  assert.equal(rows[0].targetPrice, 1200);
+  assert.equal(rows[0].checkedAt, "2026-05-29T00:00:00.000Z");
 });

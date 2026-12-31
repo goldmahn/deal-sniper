@@ -13,9 +13,9 @@ test("buildWatchBaselineReport includes DDR4 watch baseline fields", () => {
     path.join(root, "data", "products.json"),
     JSON.stringify([
       {
-        name: "DDR4 64GB Newegg Test",
+        name: "DDR4 64GB Desktop RAM Newegg Category",
         store: "newegg",
-        url: "https://www.newegg.com/p/pl?d=DDR4+64GB+3600",
+        url: "https://www.newegg.com/p/pl?d=DDR4+64GB+desktop+memory",
         targetPrice: 95,
         requirements: { generation: "DDR4" },
       },
@@ -24,7 +24,7 @@ test("buildWatchBaselineReport includes DDR4 watch baseline fields", () => {
   fs.writeFileSync(
     path.join(root, "data", "baselines.json"),
     JSON.stringify({
-      "newegg:DDR4 64GB Newegg Test": {
+      "newegg:DDR4 64GB Desktop RAM Newegg Category": {
         averagePrice: 509,
         marketSampleSize: 3,
         lowestSeen: 509,
@@ -38,7 +38,7 @@ test("buildWatchBaselineReport includes DDR4 watch baseline fields", () => {
     const output = buildWatchBaselineReport(root);
     assert.match(output, /=== Watch Baseline Report ===/);
     assert.match(output, /--- DDR4 watches ---/);
-    assert.match(output, /DDR4 64GB Newegg Test/);
+    assert.match(output, /DDR4 64GB Desktop RAM Newegg Category/);
     assert.match(output, /averagePrice: \$509/);
     assert.match(output, /marketSampleSize: 3/);
     assert.match(output, /lowestSeen: \$509/);

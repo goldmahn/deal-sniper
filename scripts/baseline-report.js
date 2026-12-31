@@ -4,8 +4,8 @@ const { loadWatches } = require("../src/repositories/watches-repository");
 const { readBaselines } = require("../src/repositories/baseline-repository");
 
 const DDR4_WATCH_NAMES = new Set([
-  "DDR4 Desktop RAM Newegg Category",
-  "DDR4 64GB Newegg Test",
+  "DDR4 32GB Desktop RAM Newegg Category",
+  "DDR4 64GB Desktop RAM Newegg Category",
 ]);
 
 function formatMoney(value) {

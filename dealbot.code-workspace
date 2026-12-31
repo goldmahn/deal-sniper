@@ -1,0 +1,13 @@
+{
+  "folders": [
+    {
+      "name": "Dealbot",
+      "path": "."
+    }
+  ],
+  "settings": {
+    "files.exclude": {
+      "**/node_modules": true
+    }
+  }
+}

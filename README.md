@@ -79,8 +79,8 @@ Watches are a JSON array. Each entry needs:
 
 | Field | Required | Description |
 |-------|----------|-------------|
-| `name` | yes | Label for logs and alerts (e.g. `"DDR5 32GB Newegg Test"`). |
-| `store` | yes | Store adapter name. Supported: `"newegg"`, `"craigslist"`. |
+| `name` | yes | Label for logs and alerts (e.g. `"DDR5 32GB Desktop RAM Newegg Category"`). |
+| `store` | yes | Store adapter name. Supported: `"newegg"`, `"craigslist"`, `"cdw"`. |
 | `url` | yes | Page to open (a search results URL for the chosen store). |
 | `targetPrice` | no | Alert when a listing price is at or below this value (USD). |
 | `requirements` | no | Optional filters applied to scraped listing titles before candidate selection. |
@@ -88,6 +88,10 @@ Watches are a JSON array. Each entry needs:
 ### Craigslist watches
 
 Set `"store": "craigslist"` and point `url` at a Craigslist search results page, e.g. `https://sfbay.craigslist.org/search/sss?query=ddr5%20ram&sort=priceasc`. The adapter scrapes up to 20 results (title, URL, price, location) and tolerates several Craigslist layouts. Craigslist listings have no product identity yet, so each result is treated individually (no dedupe); the `requirements` title filters still apply if you set them.
+
+### CDW watches
+
+Set `"store": "cdw"` and point `url` at a CDW search URL, e.g. `https://www.cdw.com/search/?key=RTX+5070+Ti`. The adapter parses up to 15 search results (title, URL, price, CDW product id) and assigns identity keys as `cdw:product:{id}`. Run `npm run compare:rtx5070ti` for a side-by-side Newegg vs CDW read without waiting for a full scan cycle.
 
 ### Requirements (`requirements`)
 
@@ -107,9 +111,9 @@ Example:
 ```json
 [
   {
-    "name": "DDR5 32GB Newegg Test",
+    "name": "DDR5 32GB Desktop RAM Newegg Category",
     "store": "newegg",
-    "url": "https://www.newegg.com/p/pl?d=DDR5+32GB+6000",
+    "url": "https://www.newegg.com/p/pl?d=DDR5+32GB+desktop+memory",
     "targetPrice": 80,
     "requirements": {
       "generation": "DDR5",
@@ -119,9 +123,9 @@ Example:
     }
   },
   {
-    "name": "DDR5 64GB Newegg Test",
+    "name": "DDR5 64GB Desktop RAM Newegg Category",
     "store": "newegg",
-    "url": "https://www.newegg.com/p/pl?d=DDR5+64GB+6000",
+    "url": "https://www.newegg.com/p/pl?d=DDR5+64GB+desktop+memory",
     "targetPrice": 150,
     "requirements": {
       "generation": "DDR5",

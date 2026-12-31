@@ -1,6 +1,8 @@
 const { checkNeweggSearch } = require("./stores/newegg");
 const { checkCraigslistSearch } = require("./stores/craigslist");
+const { checkCdwSearch } = require("./stores/cdw");
 const { enrichNeweggListingIdentity } = require("./identity/newegg-ram");
+const { enrichCdwListingIdentity } = require("./identity/cdw");
 const {
   dedupeValidListingsByProductKey,
   annotateResultsDedupe,
@@ -37,6 +39,9 @@ async function scrapeWatch(page, watch) {
     case "craigslist":
       return { results: await checkCraigslistSearch(page, watch) };
 
+    case "cdw":
+      return { results: await checkCdwSearch(page, watch) };
+
     default:
       return { unknownStore: watch.store, results: [] };
   }
@@ -69,7 +74,11 @@ function validateListings(results, watch) {
 
 function enrichIdentity(results) {
   for (const result of results) {
-    enrichNeweggListingIdentity(result);
+    if (result.store === "newegg") {
+      enrichNeweggListingIdentity(result);
+    } else if (result.store === "cdw") {
+      enrichCdwListingIdentity(result);
+    }
   }
 
   return results;

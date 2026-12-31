@@ -24,6 +24,29 @@ function titleIncludesTerm(title, term) {
   return false;
 }
 
+function titleIncludesNvMeOrInternalPcieM2(title) {
+  if (titleIncludesTerm(title, "NVMe")) {
+    return true;
+  }
+
+  const haystack = String(title ?? "").toLowerCase();
+  const looksM2 = /\bm\.?\s*2\b|\bm2\b/.test(haystack);
+  const looksPcie = /\bpcie\b|\bpci-express\b|\bgen\s*\d/.test(haystack);
+  const looksExternal = /\bexternal\b|\bportable\b|\benclosure\b|\busb\b|\bdock\b/.test(
+    haystack
+  );
+
+  return looksM2 && looksPcie && !looksExternal;
+}
+
+function titleSatisfiesMustIncludeTerm(title, term) {
+  if (String(term).toLowerCase() === "nvme") {
+    return titleIncludesNvMeOrInternalPcieM2(title);
+  }
+
+  return titleIncludesTerm(title, term);
+}
+
 function validateListingTitle(title, requirements) {
   if (!requirements) {
     return { validationPassed: true, validationReasons: [] };
@@ -70,7 +93,7 @@ function validateListingTitle(title, requirements) {
 
   if (requirements.mustInclude?.length) {
     for (const term of requirements.mustInclude) {
-      if (!titleIncludesTerm(normalizedTitle, term)) {
+      if (!titleSatisfiesMustIncludeTerm(normalizedTitle, term)) {
         reasons.push(`missing required term: ${term}`);
       }
     }
@@ -90,4 +113,4 @@ function validateListingTitle(title, requirements) {
   };
 }
 
-module.exports = { validateListingTitle };
+module.exports = { validateListingTitle, titleIncludesNvMeOrInternalPcieM2 };

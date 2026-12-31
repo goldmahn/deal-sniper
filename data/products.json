@@ -1,34 +1,39 @@
 [
   {
-    "name": "DDR5 32GB Newegg Test",
+    "name": "DDR5 32GB Desktop RAM Newegg Category",
     "store": "newegg",
-    "url": "https://www.newegg.com/p/pl?d=DDR5+32GB+6000",
+    "url": "https://www.newegg.com/p/pl?d=DDR5+32GB+desktop+memory",
     "targetPrice": 80,
     "requirements": {
       "generation": "DDR5",
       "totalCapacityGB": 32,
       "allowedKitLayouts": ["2x16"],
-      "excludeTerms": ["SO-DIMM", "SODIMM", "Laptop", "Mac", "Server"]
+      "excludeTerms": [
+        "SO-DIMM",
+        "SODIMM",
+        "Laptop",
+        "Notebook",
+        "Mac",
+        "Server",
+        "ECC",
+        "Registered",
+        "RDIMM",
+        "LRDIMM",
+        "Used",
+        "Refurbished",
+        "Open Box"
+      ]
     }
   },
   {
-    "name": "DDR5 64GB Newegg Test",
+    "name": "DDR5 64GB Desktop RAM Newegg Category",
     "store": "newegg",
-    "url": "https://www.newegg.com/p/pl?d=DDR5+64GB+6000",
+    "url": "https://www.newegg.com/p/pl?d=DDR5+64GB+desktop+memory",
     "targetPrice": 150,
     "requirements": {
       "generation": "DDR5",
       "totalCapacityGB": 64,
       "allowedKitLayouts": ["2x32", "4x16"],
-      "excludeTerms": ["SO-DIMM", "SODIMM", "Laptop", "Mac", "Server"]
-    }
-  },
-  {
-    "name": "DDR5 Desktop RAM Newegg Category",
-    "store": "newegg",
-    "url": "https://www.newegg.com/p/pl?d=DDR5+desktop+memory",
-    "requirements": {
-      "generation": "DDR5",
       "excludeTerms": [
         "SO-DIMM",
         "SODIMM",
@@ -39,17 +44,22 @@
         "ECC",
         "Registered",
         "RDIMM",
-        "LRDIMM"
+        "LRDIMM",
+        "Used",
+        "Refurbished",
+        "Open Box"
       ]
     }
   },
   {
-    "name": "DDR4 Desktop RAM Newegg Category",
+    "name": "DDR4 32GB Desktop RAM Newegg Category",
     "store": "newegg",
-    "url": "https://www.newegg.com/p/pl?d=DDR4+desktop+memory",
+    "url": "https://www.newegg.com/p/pl?d=DDR4+32GB+desktop+memory",
     "targetPrice": null,
     "requirements": {
       "generation": "DDR4",
+      "totalCapacityGB": 32,
+      "allowedKitLayouts": ["2x16", "4x8"],
       "excludeTerms": [
         "SO-DIMM",
         "SODIMM",
@@ -60,14 +70,17 @@
         "ECC",
         "Registered",
         "RDIMM",
-        "LRDIMM"
+        "LRDIMM",
+        "Used",
+        "Refurbished",
+        "Open Box"
       ]
     }
   },
   {
-    "name": "DDR4 64GB Newegg Test",
+    "name": "DDR4 64GB Desktop RAM Newegg Category",
     "store": "newegg",
-    "url": "https://www.newegg.com/p/pl?d=DDR4+64GB+3600",
+    "url": "https://www.newegg.com/p/pl?d=DDR4+64GB+desktop+memory",
     "targetPrice": 95,
     "requirements": {
       "generation": "DDR4",
@@ -79,11 +92,14 @@
         "Laptop",
         "Notebook",
         "Mac",
+        "Server",
         "ECC",
         "Registered",
         "RDIMM",
-        "Server",
-        "Refurbished"
+        "LRDIMM",
+        "Used",
+        "Refurbished",
+        "Open Box"
       ]
     }
   },
@@ -100,6 +116,35 @@
         "Prebuilt",
         "Desktop PC",
         "Gaming PC",
+        "Water Block",
+        "Cooler",
+        "Bracket",
+        "Backplate",
+        "Refurbished",
+        "Open Box",
+        "Used"
+      ]
+    }
+  },
+  {
+    "name": "RTX 5070 Ti CDW Category",
+    "store": "cdw",
+    "url": "https://www.cdw.com/search/?key=RTX+5070+Ti",
+    "targetPrice": null,
+    "requirements": {
+      "mustInclude": ["RTX", "5070 Ti"],
+      "excludeTerms": [
+        "Laptop",
+        "Notebook",
+        "Prebuilt",
+        "Desktop PC",
+        "Gaming PC",
+        "Gaming Desktop",
+        "Desktop Computer",
+        "Pro Desktop",
+        "Aegis",
+        "Legion",
+        "Nitro",
         "Water Block",
         "Cooler",
         "Bracket",
@@ -134,12 +179,12 @@
     }
   },
   {
-    "name": "4TB NVMe SSD Newegg Category",
+    "name": "2TB NVMe SSD Newegg Category",
     "store": "newegg",
-    "url": "https://www.newegg.com/p/pl?d=4TB+NVMe+SSD",
+    "url": "https://www.newegg.com/p/pl?d=2TB+NVMe+SSD",
     "targetPrice": null,
     "requirements": {
-      "storageCapacityTB": 4,
+      "storageCapacityTB": 2,
       "mustInclude": ["NVMe"],
       "excludeTerms": [
         "External",
@@ -158,12 +203,12 @@
     }
   },
   {
-    "name": "2TB NVMe SSD Newegg Category",
+    "name": "4TB NVMe SSD Newegg Category",
     "store": "newegg",
-    "url": "https://www.newegg.com/p/pl?d=2TB+NVMe+SSD",
+    "url": "https://www.newegg.com/p/pl?d=4TB+NVMe+SSD",
     "targetPrice": null,
     "requirements": {
-      "storageCapacityTB": 2,
+      "storageCapacityTB": 4,
       "mustInclude": ["NVMe"],
       "excludeTerms": [
         "External",

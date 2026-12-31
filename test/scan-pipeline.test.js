@@ -289,7 +289,9 @@ test("validateListings enforces 4TB NVMe watch requirements from data/products.j
 
 test("validateListings enforces DDR4 64GB watch requirements from data/products.json", () => {
   const root = path.join(__dirname, "..");
-  const watch = loadWatches(root).find((entry) => entry.name === "DDR4 64GB Newegg Test");
+  const watch = loadWatches(root).find(
+    (entry) => entry.name === "DDR4 64GB Desktop RAM Newegg Category"
+  );
 
   assert.ok(watch);
   assert.equal(watch.requirements.generation, "DDR4");

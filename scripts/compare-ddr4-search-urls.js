@@ -128,10 +128,10 @@ async function scrapeQuery(page, query, requirements, targetPrice) {
 
 async function compareDdr4SearchUrls(root = path.join(__dirname, ".."), options = {}) {
   const watch =
-    loadWatches(root).find((entry) => entry.name === "DDR4 64GB Newegg Test") ?? null;
+    loadWatches(root).find((entry) => entry.name === "DDR4 64GB Desktop RAM Newegg Category") ?? null;
 
   if (!watch) {
-    throw new Error('Watch "DDR4 64GB Newegg Test" not found in data/products.json');
+    throw new Error('Watch "DDR4 64GB Desktop RAM Newegg Category" not found in data/products.json');
   }
 
   const queries = options.queries ?? DEFAULT_QUERIES;

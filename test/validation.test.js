@@ -232,6 +232,12 @@ test("4TB NVMe SSD watch rejects external and SATA listings", () => {
   );
   assert.equal(internal.validationPassed, true);
 
+  const pcieM2 = validateListingTitle(
+    "SAMSUNG SSD 9100 PRO 2TB, PCIe 5.0x4 M.2 2280, Seq. Read Speeds Up to 14,800 MB/s",
+    { storageCapacityTB: 2, mustInclude: ["NVMe"], excludeTerms: requirements.excludeTerms }
+  );
+  assert.equal(pcieM2.validationPassed, true);
+
   const external = validateListingTitle(
     "SanDisk 4TB NVMe External Portable SSD USB-C",
     requirements
